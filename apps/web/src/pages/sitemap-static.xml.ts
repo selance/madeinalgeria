@@ -1,5 +1,5 @@
 import type { APIRoute } from "astro";
-import { renderUrlset, xmlResponse } from "../lib/sitemap";
+import { renderUrlset, xmlResponse, type SitemapItem } from "../lib/sitemap";
 import { withEdgeCache } from "../lib/edge-cache";
 
 export const prerender = false;
@@ -15,9 +15,15 @@ const STATIC_PATHS = [
   "/submit",
   "/hire",
   "/sitemap",
-  "/terms",
-  "/privacy",
 ];
 
-export const GET: APIRoute = () =>
-  withEdgeCache(xmlResponse(renderUrlset(STATIC_PATHS.map((path) => ({ path })))), 3600);
+// The legal pages are served at the root path only — there is no /ar/terms or
+// /ar/privacy route, so they must not be emitted or cross-linked as one.
+const EN_ONLY_PATHS = ["/terms", "/privacy"];
+
+const ITEMS: SitemapItem[] = [
+  ...STATIC_PATHS.map((path) => ({ path })),
+  ...EN_ONLY_PATHS.map((path) => ({ path, locales: ["en" as const] })),
+];
+
+export const GET: APIRoute = () => withEdgeCache(xmlResponse(renderUrlset(ITEMS)), 3600);

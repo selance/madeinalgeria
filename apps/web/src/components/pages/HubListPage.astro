@@ -64,13 +64,18 @@ const t = ui[locale];
 const localizedPath = localizePath(path, locale);
 const { page, total_pages } = pagination;
 const pageUrl = (n: number) => `${localizedPath}?page=${n}`;
+// Page 2+ must canonical to ITSELF. Pointing every page at the unpaginated
+// path told Google the deeper pages were duplicates, which de-indexed them and
+// cut the only internal link path to the projects that appear solely there.
+// Base derives the hreflang pair from this, so `?page=` carries across locales.
+const canonicalHref = page > 1 ? pageUrl(page) : localizedPath;
 ---
 
 <Base
   title={title}
   description={description}
   locale={locale}
-  canonicalPath={localizedPath}
+  canonicalPath={canonicalHref}
   jsonLd={[
     structuredData ?? collectionPageJsonLd({ name: title, description, path, locale, projects }),
     breadcrumbJsonLd(crumbs, locale),

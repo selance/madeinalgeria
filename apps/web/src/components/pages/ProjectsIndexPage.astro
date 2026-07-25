@@ -51,6 +51,18 @@ const initial = listRes.data ?? {
   items: [],
   pagination: { page: 1, limit: 24, total_count: 0, total_pages: 1 },
 };
+// Canonical policy for the explorer. Filtered/sorted views collapse onto
+// `/projects`: search and facet combinations are an unbounded URL space and
+// none of it should be indexed separately (the category/language/topic hubs are
+// the indexable version of the same cuts). Plain `?page=N` is different, it is
+// a finite series and self-canonicals so the deeper pages stay crawlable.
+const isFiltered = Boolean(
+  initialQuery.q || initialQuery.language || initialQuery.categoryId || initialQuery.sort !== "stars",
+);
+const projectsPath = localizePath("/projects", locale);
+const canonicalHref =
+  !isFiltered && initialQuery.page > 1 ? `${projectsPath}?page=${initialQuery.page}` : projectsPath;
+
 const facets = facetsRes.data?.languages ?? [];
 const categories: CategoryOption[] = (categoriesRes.data ?? [])
   .filter((c) => c.isActive)
@@ -64,7 +76,7 @@ const categories: CategoryOption[] = (categoriesRes.data ?? [])
   title={`${t.projects.title}${locale === "ar" ? "، " : ", "}${t.siteName}`}
   description={t.projects.description}
   locale={locale}
-  canonicalPath={localizePath("/projects", locale)}
+  canonicalPath={canonicalHref}
   jsonLd={collectionPageJsonLd({
     name: `${t.projects.title}${locale === "ar" ? "، " : ", "}${t.siteName}`,
     description: t.projects.description,

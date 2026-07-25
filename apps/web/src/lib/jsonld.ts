@@ -108,10 +108,16 @@ export function collectionPageJsonLd(opts: {
 
 /** Author/creator node from the repo owner (Person or Organization). */
 export function ownerEntity(project: PublicProject): Json {
+  const githubUrl = `https://github.com/${project.ownerLogin}`;
   return {
     "@type": project.ownerType === "Organization" ? "Organization" : "Person",
     name: project.ownerLogin,
-    url: `https://github.com/${project.ownerLogin}`,
+    url: githubUrl,
+    // `sameAs` is what lets a search engine reconcile this node with the same
+    // developer across our developer hub, their repos, and GitHub itself,
+    // instead of treating each mention as a separate entity.
+    sameAs: [githubUrl],
+    identifier: project.ownerLogin,
   };
 }
 
@@ -135,6 +141,11 @@ export function projectJsonLd(project: PublicProject, description: string, local
       keywords: project.topics.length ? project.topics.join(", ") : undefined,
       url,
       author,
+      // Freshness signals. `repoPushedAt` is the honest "last changed" date for
+      // a repo listing, and it is also what the directory sorts activity by.
+      datePublished: project.repoCreatedAt ?? undefined,
+      dateModified: project.repoPushedAt ?? undefined,
+      isAccessibleForFree: true,
       isPartOf: { "@type": "WebSite", name: SITE_NAME, url: SITE },
     },
     {
@@ -147,11 +158,19 @@ export function projectJsonLd(project: PublicProject, description: string, local
       url,
       downloadUrl: project.htmlUrl,
       author,
+      datePublished: project.repoCreatedAt ?? undefined,
+      dateModified: project.repoPushedAt ?? undefined,
+      isAccessibleForFree: true,
       interactionStatistic: [
         {
           "@type": "InteractionCounter",
           interactionType: "https://schema.org/LikeAction",
           userInteractionCount: project.stars,
+        },
+        {
+          "@type": "InteractionCounter",
+          interactionType: "https://schema.org/ShareAction",
+          userInteractionCount: project.forks,
         },
       ],
     },
@@ -167,16 +186,27 @@ export function developerProfileJsonLd(opts: {
   locale: Locale;
   projects: PublicProject[];
 }): Json {
+  const githubUrl = `https://github.com/${opts.login}`;
+  // Most recent push across their listed repos — the only "last updated" signal
+  // a developer hub genuinely has, and Google asks for dateModified on
+  // ProfilePage.
+  const pushes = opts.projects
+    .map((p) => p.repoPushedAt)
+    .filter((d): d is string => Boolean(d))
+    .sort();
   return {
     "@context": "https://schema.org",
     "@type": "ProfilePage",
     url: abs(opts.path, opts.locale),
     inLanguage: opts.locale,
+    dateModified: pushes.at(-1),
     mainEntity: {
       "@type": opts.ownerType === "Organization" ? "Organization" : "Person",
       name: opts.login,
       image: opts.avatarUrl ?? undefined,
-      url: `https://github.com/${opts.login}`,
+      url: githubUrl,
+      sameAs: [githubUrl],
+      identifier: opts.login,
     },
     hasPart: itemListJsonLd(opts.projects, opts.locale),
   };

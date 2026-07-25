@@ -25,6 +25,15 @@ interface Props {
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
   /** Chrome-less shell (no site header/footer). */
   bare?: boolean;
+  /**
+   * This page exists in ONE locale only, so emit no hreflang alternates.
+   *
+   * The pair is derived from the path, which silently assumes every page is
+   * mirrored under /ar. It isn't: the legal pages are English-only and the
+   * newsletter landings are Arabic-only, so those were advertising an
+   * alternate URL that 404s. A broken hreflang pair is worse than none.
+   */
+  singleLocale?: boolean;
 }
 
 const {
@@ -38,6 +47,7 @@ const {
   noindex = false,
   jsonLd,
   bare = false,
+  singleLocale = false,
 } = Astro.props;
 
 const canonical = new URL(canonicalPath, SITE).toString();
@@ -52,7 +62,9 @@ const resolvedImage = image ?? DEFAULT_OG_IMAGE;
 const ogImage = resolvedImage.startsWith("http")
   ? resolvedImage
   : new URL(resolvedImage, SITE).toString();
-const gtmId = import.meta.env.PUBLIC_GTM_ID;
+// GA4 is wired directly via gtag. GTM was loaded alongside it and is gone now:
+// running both risks counting every pageview twice the moment a GA4 tag is
+// published inside the container. Add tags here, not in a container.
 const ga4Id = import.meta.env.PUBLIC_GA4_ID;
 const posthogKey = import.meta.env.PUBLIC_POSTHOG_KEY;
 const posthogHost = import.meta.env.PUBLIC_POSTHOG_HOST ?? "https://eu.i.posthog.com";
@@ -70,9 +82,15 @@ const posthogHost = import.meta.env.PUBLIC_POSTHOG_HOST ?? "https://eu.i.posthog
     <meta name="keywords" content={keywords.join(", ")} />
     <meta name="author" content={SITE_NAME} />
     <link rel="canonical" href={canonical} />
-    <link rel="alternate" hreflang={locale} href={canonical} />
-    <link rel="alternate" hreflang={otherLocale} href={alternate} />
-    <link rel="alternate" hreflang="x-default" href={xDefault} />
+    {
+      !singleLocale && (
+        <>
+          <link rel="alternate" hreflang={locale} href={canonical} />
+          <link rel="alternate" hreflang={otherLocale} href={alternate} />
+          <link rel="alternate" hreflang="x-default" href={xDefault} />
+        </>
+      )
+    }
     <link
       rel="alternate"
       type="application/rss+xml"
@@ -111,14 +129,6 @@ const posthogHost = import.meta.env.PUBLIC_POSTHOG_HOST ?? "https://eu.i.posthog
     {jsonLd && <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
 
     {
-      gtmId && (
-        <script
-          is:inline
-          set:html={`(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${gtmId}');`}
-        />
-      )
-    }
-    {
       ga4Id && (
         <>
           <script is:inline async src={`https://www.googletagmanager.com/gtag/js?id=${ga4Id}`} />
@@ -141,13 +151,6 @@ const posthogHost = import.meta.env.PUBLIC_POSTHOG_HOST ?? "https://eu.i.posthog
   <body
     class="selection:text-primary-500 w-full bg-neutral-100 font-sans text-neutral-500 antialiased selection:bg-white"
   >
-    {
-      gtmId && (
-        <noscript
-          set:html={`<iframe src="https://www.googletagmanager.com/ns.html?id=${gtmId}" height="0" width="0" style="display:none;visibility:hidden"></iframe>`}
-        />
-      )
-    }
     <!-- .root = isolation:isolate (Base UI portal setup): popups portal to
          <body>, OUTSIDE this stacking context, so they always paint on top. -->
     <div class="root min-h-screen overflow-x-clip bg-neutral-100">

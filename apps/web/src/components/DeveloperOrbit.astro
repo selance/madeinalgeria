@@ -29,16 +29,19 @@ const t = ui[locale];
  * Ring geometry, in percentages of the square container.
  *
  * `size` is a diameter; `radius` is the distance from centre to an avatar's
- * centre. Each ring's radius clears the previous ring's edge, so nothing
- * overlaps: e.g. ring 1 sits at 16% with the 16%-wide centre avatar reaching
- * only 8%, plus its own 5.75% half-width = 13.75% < 16%.
+ * centre, so each guide circle's diameter is exactly twice its ring's radius
+ * and the avatars sit ON the orbit line rather than beside it.
+ *
+ * Each radius clears the previous ring's edge, so nothing overlaps: ring 1
+ * sits at 17.5%, while the 19%-wide centre reaches 9.5% and ring 1's own
+ * half-width is 5.75% (15.25% < 17.5%). Tightest gap anywhere is 2.25%.
  *
  * `offset` rotates each ring so avatars don't line up into spokes.
  */
 const RINGS = [
-  { count: 1, size: 16, radius: 0, offset: 0 },
-  { count: 6, size: 11.5, radius: 16.5, offset: -90 },
-  { count: 12, size: 9, radius: 29, offset: -75 },
+  { count: 1, size: 19, radius: 0, offset: 0 },
+  { count: 6, size: 11.5, radius: 17.5, offset: -90 },
+  { count: 12, size: 9, radius: 29.5, offset: -75 },
   { count: 21, size: 7, radius: 42, offset: -83 },
 ] as const;
 
@@ -78,7 +81,7 @@ const centre = placed[0];
       <div class="dev-orbit relative mx-auto aspect-square w-full max-w-[34rem]">
         {/* Recessive guide rings. Hairlines one shade off the surface, never
             competing with the avatars they organize. */}
-        {[33, 58, 84].map((d) => (
+        {[35, 59, 84].map((d) => (
           <div
             aria-hidden
             class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/10"
@@ -88,7 +91,7 @@ const centre = placed[0];
         {/* Soft focus behind the centre, so rank 1 reads as the anchor. */}
         <div
           aria-hidden
-          class="bg-primary-500/20 absolute left-1/2 top-1/2 size-[22%] -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl"
+          class="bg-primary-500/20 absolute left-1/2 top-1/2 size-[26%] -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl"
         />
 
         {placed.map((owner) => (

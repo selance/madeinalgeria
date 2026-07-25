@@ -117,10 +117,15 @@ export class ProjectsRepo {
 
   /** Every approved slug + its freshest timestamp, for <lastmod> in the sitemap. */
   async listApprovedForSitemap(): Promise<
-    { slug: string; repoPushedAt: Date | null; updatedAt: Date }[]
+    { slug: string; repoPushedAt: Date | null; updatedAt: Date; descriptionAr: string | null }[]
   > {
     return this.db
-      .select({ slug: p().slug, repoPushedAt: p().repoPushedAt, updatedAt: p().updatedAt })
+      .select({
+        slug: p().slug,
+        repoPushedAt: p().repoPushedAt,
+        updatedAt: p().updatedAt,
+        descriptionAr: p().descriptionAr,
+      })
       .from(p())
       .where(eq(p().status, "approved"))
       .orderBy(desc(p().stars), desc(p().id))
@@ -255,6 +260,98 @@ export class ProjectsRepo {
       80,
     );
     return rows.map((r) => r.id);
+  }
+
+  /**
+   * Approved projects related to `row`, best match first.
+   *
+   * Relatedness is scored in SQL rather than by a similarity service: same
+   * owner outranks same category, which outranks same language. Topics are a
+   * JSON column so they can't be joined on, but owner/category/language are all
+   * covered by the existing (status, x) composite indexes, so this stays keyed.
+   *
+   * Each detail page gaining a handful of contextual links is also what stops
+   * the directory being a flat hub-and-spoke graph for a crawler.
+   */
+  async listRelated(row: ProjectRow, limit: number): Promise<ProjectRow[]> {
+    return this.db
+      .select()
+      .from(p())
+      .where(
+        and(
+          eq(p().status, "approved"),
+          sql`${p().id} <> ${row.id}`,
+          or(
+            eq(p().ownerLogin, row.ownerLogin),
+            row.categoryId !== null ? eq(p().categoryId, row.categoryId) : sql`0`,
+            row.primaryLanguage !== null ? eq(p().primaryLanguage, row.primaryLanguage) : sql`0`,
+          ),
+        ),
+      )
+      .orderBy(
+        // Same owner first, then same category, then same language; stars break ties.
+        sql`CASE WHEN ${p().ownerLogin} = ${row.ownerLogin} THEN 0
+                 WHEN ${p().categoryId} IS NOT NULL AND ${p().categoryId} = ${row.categoryId} THEN 1
+                 ELSE 2 END`,
+        desc(p().stars),
+      )
+      .limit(limit)
+      .all();
+  }
+
+  /**
+   * Aggregate profile for one repo owner, computed entirely from columns we
+   * already store — no new data source.
+   *
+   * A developer hub was an avatar plus a card grid, so 240+ of them were
+   * near-identical boilerplate. These figures are what makes each one a page
+   * worth indexing, and what a recruiter actually reads. Keyed by the existing
+   * (status, owner_login) composite index.
+   */
+  async ownerStats(login: string): Promise<{
+    projectCount: number;
+    totalStars: number;
+    totalForks: number;
+    firstPublished: Date | null;
+    lastActive: Date | null;
+    languages: { name: string; count: number }[];
+  }> {
+    const totals = await this.db
+      .select({
+        projectCount: count(),
+        totalStars: sql<number>`COALESCE(SUM(${p().stars}), 0)`,
+        totalForks: sql<number>`COALESCE(SUM(${p().forks}), 0)`,
+        firstPublished: sql<number | null>`MIN(${p().repoCreatedAt})`,
+        lastActive: sql<number | null>`MAX(${p().repoPushedAt})`,
+      })
+      .from(p())
+      .where(and(eq(p().status, "approved"), eq(p().ownerLogin, login)))
+      .get();
+
+    const languages = await this.db
+      .select({ name: p().primaryLanguage, count: count() })
+      .from(p())
+      .where(
+        and(
+          eq(p().status, "approved"),
+          eq(p().ownerLogin, login),
+          sql`${p().primaryLanguage} IS NOT NULL`,
+        ),
+      )
+      .groupBy(p().primaryLanguage)
+      .orderBy(desc(count()))
+      .all();
+
+    return {
+      projectCount: totals?.projectCount ?? 0,
+      totalStars: Number(totals?.totalStars ?? 0),
+      totalForks: Number(totals?.totalForks ?? 0),
+      // Drizzle hands back raw unix seconds for aggregates over a timestamp
+      // column, so these two are converted here rather than by the mapper.
+      firstPublished: totals?.firstPublished ? new Date(totals.firstPublished * 1000) : null,
+      lastActive: totals?.lastActive ? new Date(totals.lastActive * 1000) : null,
+      languages: languages.filter((l): l is { name: string; count: number } => l.name !== null),
+    };
   }
 
   /** How many PENDING projects sit at or above `minStars`. Powers the preview. */

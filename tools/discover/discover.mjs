@@ -28,7 +28,7 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 // CLI args
 // ---------------------------------------------------------------------------
 
-const BOOLEAN_FLAGS = new Set(["curated"]);
+const BOOLEAN_FLAGS = new Set(["curated", "readmes"]);
 
 function parseArgs(argv) {
   const args = {};
@@ -58,6 +58,13 @@ const FROM_JSON = args["from-json"] ? resolve(process.cwd(), args["from-json"]) 
 const DUMP_JSON = args["dump-json"] ? resolve(process.cwd(), args["dump-json"]) : null;
 const EXISTING_PATH = args.existing ? resolve(process.cwd(), args.existing) : null;
 const TOKEN = process.env.GITHUB_TOKEN;
+// README fetching is one extra core request per repo, so it is opt-in and
+// capped: --readmes --readme-limit 1500 covers the approved corpus without
+// spending the whole hourly budget on the long tail.
+const WANT_READMES = Boolean(args.readmes);
+const README_LIMIT = Number(args["readme-limit"] ?? 1500);
+/** Characters of README kept. Enough to rank on, short enough to stay a summary. */
+const README_CHARS = 1200;
 
 if (!Number.isFinite(MIN_STARS) || MIN_STARS < 0) throw new Error("--min-stars must be a non-negative number");
 if (!Number.isFinite(MAX_USERS) || MAX_USERS < 1) throw new Error("--max-users must be a positive number");
@@ -189,6 +196,80 @@ async function topicSearch() {
     log(`topic "${topic}": ${items.length} repos`);
   }
   return repos;
+}
+
+/**
+ * Markdown → plain text, aggressively.
+ *
+ * READMEs open with badge walls, logo images and HTML banners; left in, those
+ * become the "content" of the page and say nothing. Order matters: fenced code
+ * and HTML go first, then images (dropped entirely), then links (kept as their
+ * text), then inline markup.
+ */
+function stripMarkdown(md) {
+  let s = md.replace(/\r\n?/g, "\n");
+  s = s.replace(/^---\n[\s\S]*?\n---\n/, ""); // YAML front matter
+  s = s.replace(/```[\s\S]*?```/g, " "); // fenced code
+  s = s.replace(/~~~[\s\S]*?~~~/g, " ");
+  s = s.replace(/<!--[\s\S]*?-->/g, " "); // HTML comments
+  s = s.replace(/<[^>]+>/g, " "); // HTML tags (banners, <p align=center>, …)
+  s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, " "); // images and badges
+  s = s.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"); // links → their text
+  s = s.replace(/^\s{0,3}#{1,6}\s+/gm, ""); // heading markers
+  s = s.replace(/^\s{0,3}>\s?/gm, ""); // blockquotes
+  s = s.replace(/^\s{0,3}([-*_]\s*){3,}$/gm, " "); // horizontal rules
+  s = s.replace(/^\s{0,3}[-*+]\s+/gm, ""); // bullets
+  s = s.replace(/^\s{0,3}\d+\.\s+/gm, ""); // ordered list markers
+  s = s.replace(/\|/g, " "); // table pipes
+  s = s.replace(/[*_~`]/g, ""); // inline emphasis + code ticks
+  s = s.replace(/&nbsp;?/g, " ");
+  s = s.replace(/[ \t]+/g, " ");
+  // A stripped badge wall leaves rows of whitespace-only lines; blank them
+  // first or the newline collapse below has nothing to collapse.
+  s = s.replace(/^[ \t]+$/gm, "");
+  s = s.replace(/\n{2,}/g, "\n");
+  return s.trim();
+}
+
+/** First README_CHARS of a repo's README as plain text, or null. */
+async function fetchReadmeExcerpt(fullName) {
+  const url = `${API}/repos/${fullName}/readme`;
+  let data;
+  try {
+    data = await ghFetch(url, "core");
+  } catch {
+    return null; // a single unreadable README must not kill the run
+  }
+  if (!data?.content || data.encoding !== "base64") return null;
+  let text;
+  try {
+    text = stripMarkdown(Buffer.from(data.content, "base64").toString("utf8"));
+  } catch {
+    return null;
+  }
+  if (text.length < 40) return null; // badge-only READMEs carry no information
+  if (text.length <= README_CHARS) return text;
+  // Cut at a sentence or word boundary so the excerpt doesn't end mid-word.
+  const cut = text.slice(0, README_CHARS);
+  const stop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("\n"));
+  return (stop > README_CHARS * 0.6 ? cut.slice(0, stop + 1) : cut.replace(/\s\S*$/, "")).trim();
+}
+
+/** Attach __readmeExcerpt to the top `README_LIMIT` repos, in place. */
+async function attachReadmes(entries) {
+  const targets = entries.slice(0, README_LIMIT);
+  log(`=== step 4: READMEs for top ${targets.length} repos ===`);
+  let got = 0;
+  for (let i = 0; i < targets.length; i++) {
+    const excerpt = await fetchReadmeExcerpt(targets[i].full_name);
+    if (excerpt) {
+      targets[i].__readmeExcerpt = excerpt;
+      got++;
+    }
+    if ((i + 1) % 100 === 0 || i === targets.length - 1) {
+      log(`  ${i + 1}/${targets.length} fetched, ${got} with usable text`);
+    }
+  }
 }
 
 /** Extract GitHub logins from the gayanvoice/top-github-users Algeria list. */
@@ -332,6 +413,7 @@ const INSERT_COLUMNS = [
   "stars", "forks", "primary_language", "topics", "license", "is_archived",
   "owner_login", "owner_avatar_url", "owner_type", "status", "source",
   "repo_created_at", "repo_pushed_at", "synced_at", "created_at", "updated_at",
+  "readme_excerpt",
 ];
 
 // Metadata-only refresh: slug, status, category_id, is_featured, description_ar,
@@ -339,7 +421,7 @@ const INSERT_COLUMNS = [
 const UPDATE_COLUMNS = [
   "name", "description", "html_url", "homepage", "stars", "forks",
   "primary_language", "topics", "license", "is_archived", "owner_avatar_url",
-  "owner_type", "repo_pushed_at", "synced_at", "updated_at",
+  "owner_type", "repo_pushed_at", "synced_at", "updated_at", "readme_excerpt",
 ];
 
 function rowSql({ repo, slug }) {
@@ -369,6 +451,7 @@ function rowSql({ repo, slug }) {
     "strftime('%s','now')",
     "strftime('%s','now')",
     "strftime('%s','now')",
+    sqlText(repo.__readmeExcerpt ?? null),
   ];
   return `(${values.join(", ")})`;
 }
@@ -390,7 +473,14 @@ function buildSql(entries) {
 
   const conflict =
     ` ON CONFLICT(repo_full_name) DO UPDATE SET ` +
-    UPDATE_COLUMNS.map((c) => `${c} = excluded.${c}`).join(", ") +
+    UPDATE_COLUMNS.map((c) =>
+      // A run without --readmes emits NULL for the excerpt. Plain assignment
+      // would then WIPE excerpts a previous run fetched, so keep the old value
+      // whenever the incoming one is NULL.
+      c === "readme_excerpt"
+        ? `${c} = COALESCE(excluded.${c}, ${c})`
+        : `${c} = excluded.${c}`,
+    ).join(", ") +
     `;`;
   const prefix = `INSERT INTO projects (${INSERT_COLUMNS.join(", ")}) VALUES\n`;
 
@@ -477,6 +567,10 @@ async function main() {
   const deduped = dedupeRepos(filtered);
   deduped.sort((a, b) => (b.stargazers_count ?? 0) - (a.stargazers_count ?? 0));
   log(`${raw.length} raw → ${filtered.length} after filters → ${deduped.length} after dedupe`);
+
+  // Sorted by stars above, so the cap covers the repos most likely to be
+  // approved. Runs before the dump so --from-json replays keep the excerpts.
+  if (WANT_READMES) await attachReadmes(deduped);
 
   if (DUMP_JSON) {
     mkdirSync(dirname(DUMP_JSON), { recursive: true });

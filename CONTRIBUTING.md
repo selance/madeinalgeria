@@ -1,6 +1,48 @@
 # Contributing
 
-Thanks for helping improve **Made in Algeria**. This is a pnpm monorepo — a modular monolith on Cloudflare Workers (TypeScript, Hono on the backend, React 19 SPAs, Astro for the public site, Drizzle on D1, better-auth). This guide gets you from clone to a passing PR.
+Thanks for helping improve **Made in Algeria**.
+
+**Most useful contributions here are not code.** If you want to add a project, fix a listing, or write an Arabic description, jump to [Contributing without code](#contributing-without-code) — you need none of the setup below.
+
+The rest of this guide covers the codebase: a pnpm monorepo, a modular monolith on Cloudflare Workers (TypeScript, Hono on the backend, React 19 SPAs, Astro for the public site, Drizzle on D1, better-auth). It gets you from clone to a passing PR.
+
+## Contributing without code
+
+### Add a project
+
+Use the form at [madeinalgeria.dev/submit](https://www.madeinalgeria.dev/submit). It takes a GitHub URL and nothing else. Every submission is reviewed by a human before it appears.
+
+Listed: a **public** (non-fork) repository, authored or substantially maintained by an Algerian developer, that you would point another developer at — a library, tool, app, or genuine learning resource.
+
+Not listed: course exercises and tutorial follow-alongs, forks with no meaningful divergence, empty or placeholder repos.
+
+### Fix or remove a listing
+
+Wrong category, wrong description, or your own project you want taken down: open an [issue](https://github.com/selance/madeinalgeria/issues). **Removal requests are honoured, no questions asked.**
+
+Listings are built from public GitHub metadata, so if your description or topics look wrong on the site they are usually wrong on GitHub too — fixing them there is picked up on the next sync.
+
+### Write an Arabic description
+
+This is the single most valuable contribution right now.
+
+Every project shows its English GitHub description. Almost none have an Arabic one, so the Arabic side of the site is currently English text under Arabic chrome, and those pages are deliberately `noindex` until that changes.
+
+Open an issue titled `arabic: <project-slug>` with one or two sentences in Arabic describing what the project does. Not a translation of the English blurb — a description written for an Arabic reader.
+
+### Suggest a curated list
+
+The lists at [/lists](https://www.madeinalgeria.dev/lists) are assembled by hand around a question ("how do I take card payments in Algeria"), not a keyword. If you know a cluster of Algerian projects that answers a real question, open an issue with the question and the repos.
+
+### Talk
+
+Anything that isn't a bug belongs in [Discussions](https://github.com/selance/madeinalgeria/discussions).
+
+### Disclosure
+
+Made in Algeria is built and paid for by [Selance](https://selance.com). Listing is free and unpaid, and whether you work with them has no bearing on whether a project is listed or where it ranks.
+
+---
 
 ## Prerequisites
 

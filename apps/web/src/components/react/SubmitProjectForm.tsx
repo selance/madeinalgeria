@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { track } from "../../lib/analytics";
 import { useForm, type SubmitHandler } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -57,6 +58,7 @@ export default function SubmitProjectForm({ locale = "en" }: { locale?: Locale }
   const onSubmit: SubmitHandler<FormValues> = async (values) => {
     setPending(true);
     setServerError(null);
+    track("submit_started");
     try {
       const res = await fetch(`${API}/v1/projects/submit`, {
         method: "POST",
@@ -83,9 +85,11 @@ export default function SubmitProjectForm({ locale = "en" }: { locale?: Locale }
         setServerError(t.submit.errGeneric);
         return;
       }
+      track("submit_completed");
       setSubmitted(true);
       reset();
     } catch {
+      track("submit_failed");
       setServerError(t.submit.errGeneric);
     } finally {
       setPending(false);

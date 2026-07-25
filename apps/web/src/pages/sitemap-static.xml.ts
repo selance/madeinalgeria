@@ -15,6 +15,7 @@ const STATIC_PATHS = [
   "/submit",
   "/hire",
   "/sitemap",
+  "/lists",
 ];
 
 // The legal pages are served at the root path only — there is no /ar/terms or

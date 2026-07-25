@@ -30,6 +30,13 @@ export const projects = sqliteTable(
     description: text("description"),
     /** Optional admin-written Arabic blurb shown on /ar pages when present. */
     descriptionAr: text("description_ar"),
+    /**
+     * First ~1200 characters of the repo README, markdown stripped to plain
+     * text by the discovery CLI. A GitHub `description` averages ~94 characters,
+     * which is not enough unique text for a detail page to rank on; this is
+     * where the page's actual content comes from. Never rendered as HTML.
+     */
+    readmeExcerpt: text("readme_excerpt"),
     htmlUrl: text("html_url").notNull(),
     homepage: text("homepage"),
     stars: integer("stars").notNull().default(0),

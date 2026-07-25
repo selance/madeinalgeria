@@ -1,0 +1,67 @@
+---
+import Base from "../../layouts/Base.astro";
+import { breadcrumbJsonLd } from "../../lib/jsonld";
+import { localizePath, ui, type Locale } from "../../lib/i18n";
+import { CURATED_LISTS } from "../../lib/lists";
+
+/**
+ * Index of the curated lists. Small page, but it is the entry point that gives
+ * every list an internal link from the site's main navigation rather than only
+ * from the sitemap.
+ */
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const t = ui[locale];
+const sep = locale === "ar" ? "، " : ", ";
+const crumbs = [
+  { name: t.breadcrumb.home, path: "/" },
+  { name: t.lists.breadcrumb, path: "/lists" },
+];
+---
+
+<Base
+  title={`${t.lists.indexTitle}${sep}${t.siteName}`}
+  description={t.lists.indexDescription}
+  locale={locale}
+  canonicalPath={localizePath("/lists", locale)}
+  jsonLd={[breadcrumbJsonLd(crumbs, locale)]}
+>
+  <section class="mx-auto w-full max-w-5xl px-6 py-10 md:py-14">
+    <nav aria-label="breadcrumb" class="mb-6 text-sm text-neutral-500">
+      <ol class="flex flex-wrap items-center gap-1.5">
+        <li>
+          <a href={localizePath("/", locale)} class="hover:text-primary-600 transition-colors">
+            {t.breadcrumb.home}
+          </a>
+        </li>
+        <li class="flex items-center gap-1.5">
+          <span aria-hidden>/</span>
+          <span class="text-neutral-700">{t.lists.breadcrumb}</span>
+        </li>
+      </ol>
+    </nav>
+
+    <h1 class="mb-2 text-3xl font-extrabold text-neutral-900 md:text-4xl">{t.lists.indexTitle}</h1>
+    <p class="mb-10 max-w-2xl text-neutral-500">{t.lists.indexIntro}</p>
+
+    <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
+      {
+        CURATED_LISTS.map((list) => (
+          <a
+            href={localizePath(`/lists/${list.slug}`, locale)}
+            class="rounded-card hover:border-primary-300 block border !border-neutral-200 bg-white p-6 transition-colors"
+          >
+            <h2 class="mb-2 text-lg font-bold text-neutral-900">{list[locale].title}</h2>
+            <p class="line-clamp-3 text-sm leading-relaxed text-neutral-500">
+              {list[locale].intro}
+            </p>
+          </a>
+        ))
+      }
+    </div>
+  </section>
+</Base>

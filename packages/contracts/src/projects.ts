@@ -115,6 +115,8 @@ export interface PublicProject {
   name: string;
   description: string | null;
   descriptionAr: string | null;
+  /** Plain-text README opening, the detail page's main body copy. */
+  readmeExcerpt: string | null;
   htmlUrl: string;
   homepage: string | null;
   stars: number;
@@ -139,6 +141,16 @@ export interface ProjectLanguageFacet {
   count: number;
 }
 
+/** Aggregate profile for a developer hub. Dates are ISO strings on the wire. */
+export interface ProjectOwnerStats {
+  projectCount: number;
+  totalStars: number;
+  totalForks: number;
+  firstPublished: string | null;
+  lastActive: string | null;
+  languages: ProjectLanguageFacet[];
+}
+
 /** One approved GitHub owner and how many of their projects are listed. */
 export interface ProjectOwnerFacet {
   login: string;
@@ -156,6 +168,12 @@ export interface ProjectTopicFacet {
 export interface SitemapEntry {
   slug: string;
   lastmod: string;
+  /**
+   * Whether an Arabic blurb exists. Without one, /ar/projects/<slug> is the
+   * English text under Arabic chrome, so it must not be advertised as an
+   * Arabic alternate or listed as its own URL.
+   */
+  hasAr: boolean;
 }
 
 export interface OffsetPagination {

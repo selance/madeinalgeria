@@ -22,6 +22,13 @@ interface Props {
   type?: "website" | "profile" | "article";
   keywords?: string[];
   noindex?: boolean;
+  /**
+   * Pair with `noindex` to emit "noindex, follow" instead of "noindex,
+   * nofollow". Use when the page shouldn't be indexed but its outgoing links
+   * still should be crawled — a thin Arabic mirror is still a real page full of
+   * good internal links.
+   */
+  follow?: boolean;
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
   /** Chrome-less shell (no site header/footer). */
   bare?: boolean;
@@ -45,6 +52,7 @@ const {
   type = "website",
   keywords = DEFAULT_KEYWORDS,
   noindex = false,
+  follow = false,
   jsonLd,
   bare = false,
   singleLocale = false,
@@ -97,7 +105,13 @@ const posthogHost = import.meta.env.PUBLIC_POSTHOG_HOST ?? "https://eu.i.posthog
       title={SITE_NAME}
       href={locale === "ar" ? "/ar/rss.xml" : "/rss.xml"}
     />
-    {noindex ? <meta name="robots" content="noindex, nofollow" /> : <meta name="robots" content="index, follow" />}
+    {
+      noindex ? (
+        <meta name="robots" content={follow ? "noindex, follow" : "noindex, nofollow"} />
+      ) : (
+        <meta name="robots" content="index, follow" />
+      )
+    }
 
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />

@@ -7,6 +7,7 @@ import type {
   OffsetPagination,
   ProjectLanguageFacet,
   ProjectOwnerFacet,
+  ProjectOwnerStats,
   ProjectTopicFacet,
   PublicProject,
   BulkReviewByStars,
@@ -44,6 +45,10 @@ export function toPublicProject(row: ProjectRow, now: Date = new Date()): Public
     name: row.name,
     description: row.description,
     descriptionAr: row.descriptionAr,
+    // Deliberately null on the LIST shape: the excerpt runs to ~1200 chars and
+    // 24 of them per page would add ~30 KB to every card grid and every KV
+    // cache entry, for text no card renders. `toPublicProjectDetail` adds it.
+    readmeExcerpt: null,
     htmlUrl: row.htmlUrl,
     homepage: row.homepage,
     stars: row.stars,
@@ -62,6 +67,11 @@ export function toPublicProject(row: ProjectRow, now: Date = new Date()): Public
     repoCreatedAt: row.repoCreatedAt?.toISOString() ?? null,
     repoPushedAt: row.repoPushedAt?.toISOString() ?? null,
   };
+}
+
+/** Detail shape: the list shape plus the README excerpt the page renders. */
+export function toPublicProjectDetail(row: ProjectRow, now: Date = new Date()): PublicProject {
+  return { ...toPublicProject(row, now), readmeExcerpt: row.readmeExcerpt };
 }
 
 function paginationFor(page: number, limit: number, totalCount: number): OffsetPagination {
@@ -130,6 +140,7 @@ export class ProjectsService {
       (await this.repo.listApprovedForSitemap()).map((r) => ({
         slug: r.slug,
         lastmod: (r.repoPushedAt ?? r.updatedAt).toISOString(),
+        hasAr: Boolean(r.descriptionAr),
       })),
     );
   }
@@ -145,10 +156,33 @@ export class ProjectsService {
     const project = await this.cached(`detail:${slug}`, async () => {
       const row = await this.repo.getBySlug(slug);
       // Cache the miss sentinel too — pending/rejected/unknown all read as 404.
-      return row && row.status === "approved" ? toPublicProject(row) : null;
+      return row && row.status === "approved" ? toPublicProjectDetail(row) : null;
     });
     if (!project) throw AppError.notFound("Project not found");
     return project;
+  }
+
+  /** Aggregate stats for a developer hub, so the page has content of its own. */
+  ownerStats(login: string): Promise<ProjectOwnerStats> {
+    return this.cached(`owner-stats:${login}`, async () => {
+      const s = await this.repo.ownerStats(login);
+      return {
+        ...s,
+        firstPublished: s.firstPublished?.toISOString() ?? null,
+        lastActive: s.lastActive?.toISOString() ?? null,
+      };
+    });
+  }
+
+  /** Contextual links for a detail page. Cached alongside the detail itself. */
+  async related(slug: string, limit = 6): Promise<PublicProject[]> {
+    return (
+      (await this.cached(`related:${slug}:${limit}`, async () => {
+        const row = await this.repo.getBySlug(slug);
+        if (!row || row.status !== "approved") return null;
+        return (await this.repo.listRelated(row, limit)).map((r) => toPublicProject(r));
+      })) ?? []
+    );
   }
 
   listApprovedSlugs(): Promise<string[]> {

@@ -3,7 +3,8 @@ import Base from "../../layouts/Base.astro";
 import ProjectCard from "../react/ProjectCard";
 import { collectionPageJsonLd, breadcrumbJsonLd } from "../../lib/jsonld";
 import { localizePath, ui, type Locale } from "../../lib/i18n";
-import type { OffsetPagination, PublicProject } from "@mia/contracts";
+import { SELANCE_URL } from "../../lib/site";
+import type { OffsetPagination, ProjectOwnerStats, PublicProject } from "@mia/contracts";
 
 /**
  * Shared layout for every programmatic hub (category, language, topic, curated,
@@ -41,6 +42,10 @@ interface Props {
     avatarUrl: string | null;
     githubUrl: string;
   };
+  /** Developer pages: aggregate figures, the page's own unique content. */
+  ownerStats?: ProjectOwnerStats | null;
+  /** Curated lists: the three-option footer (build / hire / studio). */
+  showListCta?: boolean;
   /** Override the CollectionPage JSON-LD node (e.g. ProfilePage for developers). */
   structuredData?: Record<string, unknown>;
 }
@@ -57,6 +62,8 @@ const {
   pagination,
   categoryNames = {},
   ownerHeader,
+  ownerStats,
+  showListCta = false,
   structuredData,
 } = Astro.props;
 
@@ -142,6 +149,54 @@ const canonicalHref = page > 1 ? pageUrl(page) : localizedPath;
       )
     }
 
+    {/* Aggregate figures: the developer hub's own content, not a card grid. */}
+    {
+      ownerStats && ownerStats.projectCount > 0 && (
+        <div class="mb-8">
+          <dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            {[
+              { label: t.hubs.statProjects, value: ownerStats.projectCount.toLocaleString("en") },
+              { label: t.hubs.statStars, value: ownerStats.totalStars.toLocaleString("en") },
+              { label: t.hubs.statForks, value: ownerStats.totalForks.toLocaleString("en") },
+              ...(ownerStats.lastActive
+                ? [
+                    {
+                      label: t.hubs.statLastActive,
+                      value: new Date(ownerStats.lastActive).toLocaleDateString(
+                        locale === "ar" ? "ar-DZ" : "en-GB",
+                        { year: "numeric", month: "short" },
+                      ),
+                    },
+                  ]
+                : []),
+            ].map((stat) => (
+              <div class="rounded-md bg-neutral-100 p-3">
+                <dt class="text-xs text-neutral-500">{stat.label}</dt>
+                <dd dir="ltr" class="text-lg font-bold text-neutral-800">
+                  {stat.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+
+          {ownerStats.languages.length > 0 && (
+            <div class="mt-4 flex flex-wrap items-center gap-2">
+              <span class="text-xs font-semibold text-neutral-500">{t.hubs.statLanguages}</span>
+              {ownerStats.languages.slice(0, 6).map((lang) => (
+                <a
+                  href={localizePath(`/projects/language/${encodeURIComponent(lang.name)}`, locale)}
+                  dir="ltr"
+                  class="rounded-md bg-neutral-100 px-2.5 py-1 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-200"
+                >
+                  {lang.name} · {lang.count}
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
+      )
+    }
+
     {
       projects.length > 0 ? (
         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -163,6 +218,47 @@ const canonicalHref = page > 1 ? pageUrl(page) : localizedPath;
             {t.hubs.viewAll}
           </a>
         </div>
+      )
+    }
+
+    {/*
+      Curated lists close with three options, in this order on purpose: build it
+      from the repos above (free), hire one of these developers directly (free),
+      or talk to the studio. The commercial option is last and disclosed. Putting
+      it anywhere else, or on every page, would spend the trust the directory
+      runs on.
+    */}
+    {
+      showListCta && (
+        <aside class="rounded-card mt-12 border !border-neutral-200 bg-white p-6 md:p-8">
+          <h2 class="mb-2 text-xl font-bold text-neutral-900">{t.lists.ctaTitle}</h2>
+          <p class="mb-5 max-w-2xl text-neutral-500">{t.lists.ctaBody}</p>
+          <ol class="mb-5 space-y-2 text-neutral-600">
+            <li>{t.lists.ctaOptionBuild}</li>
+            <li>
+              {t.lists.ctaOptionHire}{" "}
+              <a
+                href={localizePath("/developers", locale)}
+                class="text-primary-600 hover:text-primary-700 font-semibold"
+              >
+                {t.lists.ctaOptionHireLink}
+              </a>
+            </li>
+            <li>
+              {t.lists.ctaOptionStudio}{" "}
+              <a
+                href={SELANCE_URL}
+                target="_blank"
+                rel="noopener"
+                data-studio-link
+                class="text-primary-600 hover:text-primary-700 font-semibold"
+              >
+                Selance
+              </a>
+            </li>
+          </ol>
+          <p class="text-xs text-neutral-400">{t.lists.ctaDisclosure}</p>
+        </aside>
       )
     }
 
@@ -196,4 +292,13 @@ const canonicalHref = page > 1 ? pageUrl(page) : localizedPath;
       )
     }
   </section>
+
+  {
+    showListCta && (
+      <script
+        is:inline
+        set:html={`document.querySelectorAll('[data-studio-link]').forEach(function(a){a.addEventListener('click',function(){try{window.posthog&&window.posthog.capture('studio_clicked',{path:location.pathname});}catch(e){}});});`}
+      />
+    )
+  }
 </Base>

@@ -1,6 +1,8 @@
 ---
 import Base from "../../layouts/Base.astro";
-import { compactCount } from "../react/ProjectCard";
+import ProjectCard, { compactCount } from "../react/ProjectCard";
+import CopyButton from "../react/CopyButton";
+import { apiGet } from "../../lib/api";
 import { localizePath, ui, type Locale } from "../../lib/i18n";
 import { breadcrumbJsonLd, projectJsonLd } from "../../lib/jsonld";
 import { loadCategories, categoryName } from "../../lib/reference";
@@ -23,8 +25,22 @@ const { locale, slug, project } = Astro.props;
 const t = ui[locale];
 const sep = locale === "ar" ? "، " : ", ";
 
+// Related projects: unique per-page content AND the links that turn a flat
+// hub-and-spoke graph into a connected one for a crawler. Fetched here rather
+// than in the route wrapper because it cannot affect the HTTP status.
+const related = project
+  ? ((
+      await apiGet<PublicProject[]>(
+        Astro.locals.runtime?.env,
+        `/v1/projects/${encodeURIComponent(slug)}/related`,
+      )
+    ).data ?? [])
+  : [];
+
 // Resolve the project's category (for a breadcrumb + an internal hub link).
-const categories = project?.categoryId ? await loadCategories(Astro.locals.runtime?.env) : [];
+// Related cards show category names too, so load them whenever either needs it.
+const categories =
+  project?.categoryId || related.length ? await loadCategories(Astro.locals.runtime?.env) : [];
 const category = project?.categoryId
   ? categories.find((c) => c.id === project.categoryId)
   : undefined;
@@ -52,6 +68,12 @@ const description =
   project && locale === "ar" && project.descriptionAr
     ? project.descriptionAr
     : (project?.description ?? "");
+
+// Without an Arabic blurb the /ar page is the English copy under Arabic chrome.
+// Indexing it would put ~1,300 duplicates in the index and make the hreflang
+// pair a lie. Keep it reachable and crawlable (noindex, follow), just not
+// indexed, and drop the alternate pair on BOTH locales until the blurb exists.
+const arIsThin = locale === "ar" && Boolean(project) && !project?.descriptionAr;
 const lastPush = project?.repoPushedAt
   ? locale === "ar"
     ? formatDateAr(project.repoPushedAt)
@@ -74,7 +96,9 @@ const facts: { label: string; value: string }[] = project
   description={project ? description || t.projects.description : t.notFound.body}
   locale={locale}
   canonicalPath={localizePath(`/projects/${slug}`, locale)}
-  noindex={!project}
+  noindex={!project || arIsThin}
+  follow={arIsThin}
+  singleLocale={!project || !project.descriptionAr}
   jsonLd={project
     ? [...projectJsonLd(project, description, locale), breadcrumbJsonLd(crumbs, locale)]
     : undefined}
@@ -142,6 +166,30 @@ const facts: { label: string; value: string }[] = project
 
           {description && (
             <p class="mb-8 max-w-3xl text-lg leading-relaxed text-neutral-600">{description}</p>
+          )}
+
+          {/* The page's actual body copy. A GitHub description averages ~94
+              characters, which is not enough unique text to rank on; this is.
+              Plain text from the API, never HTML — set:html would be an XSS
+              hole fed straight from third-party READMEs. */}
+          {project.readmeExcerpt && (
+            <section class="mb-8">
+              <h2 class="mb-2 text-sm font-semibold text-neutral-500">{t.detail.aboutTitle}</h2>
+              <div class="max-w-3xl space-y-2 leading-relaxed whitespace-pre-line text-neutral-600">
+                {project.readmeExcerpt}
+              </div>
+              <p class="mt-3 text-xs text-neutral-400">
+                {t.detail.readmeSource}{" "}
+                <a
+                  href={`${project.htmlUrl}#readme`}
+                  target="_blank"
+                  rel="noopener"
+                  class="text-primary-600 hover:text-primary-700 font-semibold"
+                >
+                  GitHub
+                </a>
+              </p>
+            </section>
           )}
 
           {/* Browse chips — internal hubs the crawler follows from this spoke. */}
@@ -226,13 +274,50 @@ const facts: { label: string; value: string }[] = project
             <h2 class="mb-1 text-sm font-semibold text-neutral-500">{t.detail.badgeTitle}</h2>
             <p class="mb-3 text-sm text-neutral-400">{t.detail.badgeHint}</p>
             <img src={badgeSrc} alt="Made in Algeria" height="20" class="mb-3" loading="lazy" />
+            <div class="mb-2 flex justify-end">
+              <CopyButton
+                client:visible
+                value={badgeMarkdown}
+                label={t.detail.badgeCopy}
+                copiedLabel={t.detail.badgeCopied}
+              />
+            </div>
             <pre
+              id="badge-snippet"
               dir="ltr"
               class="overflow-x-auto rounded-md bg-neutral-100 p-3 text-start text-xs text-neutral-700"
             ><code>{badgeMarkdown}</code></pre>
           </div>
         </article>
-      ) : (
+      ) : null
+    }
+
+    {
+      project && related.length > 0 && (
+        <section class="mt-10">
+          <h2 class="mb-4 text-xl font-bold text-neutral-900">{t.detail.relatedTitle}</h2>
+          <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {related.map((item) => (
+              <ProjectCard
+                project={item}
+                locale={locale}
+                categoryName={
+                  item.categoryId
+                    ? (() => {
+                        const c = categories.find((x) => x.id === item.categoryId);
+                        return c ? categoryName(c, locale) : undefined;
+                      })()
+                    : undefined
+                }
+              />
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    {
+      !project && (
         <div class="rounded-card border !border-neutral-200 bg-white p-14 text-center">
           <h1 class="mb-2 text-2xl font-bold text-neutral-900">{t.notFound.title}</h1>
           <p class="mb-6 text-neutral-500">{t.notFound.body}</p>

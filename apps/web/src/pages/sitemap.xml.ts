@@ -14,6 +14,7 @@ const CHILDREN = [
   "/sitemap-categories.xml",
   "/sitemap-languages.xml",
   "/sitemap-topics.xml",
+  "/sitemap-lists.xml",
 ];
 
 export const GET: APIRoute = () =>

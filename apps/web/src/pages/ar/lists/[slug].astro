@@ -1,0 +1,11 @@
+---
+import HubListPage from "../../../components/pages/HubListPage.astro";
+import HubNotFound from "../../../components/pages/HubNotFound.astro";
+import { loadCuratedListHub } from "../../../lib/lists";
+export const prerender = false;
+
+const view = await loadCuratedListHub(Astro.locals.runtime?.env, "ar", Astro.params.slug ?? "");
+if (!view) Astro.response.status = 404;
+---
+
+{view ? <HubListPage {...view} /> : <HubNotFound locale="ar" />}

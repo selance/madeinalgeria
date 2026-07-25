@@ -39,6 +39,11 @@ export function createProjectsRouter({ getService }: ProjectsRouterDeps) {
   // Literal routes before /:slug.
   router.get("/featured", async (c) => c.json({ data: await getService(c).featured() }));
   router.get("/facets", async (c) => c.json({ data: { languages: await getService(c).facets() } }));
+  // Literal prefix, so it can never be captured by /:slug below.
+  router.get("/owners/:login/stats", async (c) =>
+    c.json({ data: await getService(c).ownerStats(c.req.param("login")) }),
+  );
+
   router.get("/facets/owners", async (c) =>
     c.json({ data: { owners: await getService(c).ownerFacets() } }),
   );
@@ -60,6 +65,11 @@ export function createProjectsRouter({ getService }: ProjectsRouterDeps) {
   });
 
   router.get("/:slug", async (c) => c.json({ data: await getService(c).detail(c.req.param("slug")) }));
+
+  // Two segments, so it cannot collide with the /:slug literal above.
+  router.get("/:slug/related", async (c) =>
+    c.json({ data: await getService(c).related(c.req.param("slug")) }),
+  );
 
   return router;
 }

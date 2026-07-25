@@ -1,4 +1,4 @@
-import type { OffsetPagination, PublicProject } from "@mia/contracts";
+import type { OffsetPagination, ProjectOwnerStats, PublicProject } from "@mia/contracts";
 import { apiGet, type ServerEnv } from "./api";
 import { loadCategories, categoryName, findCategoryBySlug } from "./reference";
 import { developerProfileJsonLd } from "./jsonld";
@@ -60,6 +60,10 @@ export interface HubView {
   pagination: OffsetPagination;
   categoryNames: Record<number, string>;
   ownerHeader?: { login: string; avatarUrl: string | null; githubUrl: string };
+  /** Developer hubs only: aggregate figures rendered above the grid. */
+  ownerStats?: ProjectOwnerStats | null;
+  /** Curated lists only: the three-option footer (build / hire / studio). */
+  showListCta?: boolean;
   structuredData?: Record<string, unknown>;
 }
 
@@ -205,6 +209,15 @@ export async function loadDeveloperHub(
   });
   if (pagination.total_count === 0) return null;
   const categoryNames = await categoryNameMap(env, locale);
+  // Aggregates are what make 240+ developer hubs distinct pages rather than
+  // near-identical card grids. Cheap: one cached API read, all derived from
+  // columns already stored.
+  const stats = (
+    await apiGet<ProjectOwnerStats>(
+      env,
+      `/v1/projects/owners/${encodeURIComponent(login)}/stats`,
+    )
+  ).data;
   const path = `/developers/${encodeURIComponent(login)}`;
   const owner = projects[0];
   const ownerType = owner?.ownerType ?? "User";
@@ -224,6 +237,7 @@ export async function loadDeveloperHub(
     pagination,
     categoryNames,
     ownerHeader: { login, avatarUrl, githubUrl: `https://github.com/${login}` },
+    ownerStats: stats,
     structuredData: developerProfileJsonLd({ login, avatarUrl, ownerType, path, locale, projects }),
   };
 }

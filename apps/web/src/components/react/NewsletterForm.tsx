@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { track } from "../../lib/analytics";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -79,6 +80,7 @@ export default function NewsletterForm({ locale = "en" }: { locale?: Locale }) {
           ? { tone: "success", message: t.newsletter.already }
           : { tone: "success", message: t.newsletter.success },
       );
+      track("newsletter_subscribed", { status: body.data.status });
       reset();
     } catch {
       setResult({ tone: "error", message: t.newsletter.error });

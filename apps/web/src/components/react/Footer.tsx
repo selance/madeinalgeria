@@ -39,6 +39,7 @@ const Footer = ({ locale = "en", newsletter }: FooterProps) => {
     { href: localizePath("/", locale), label: t.footer.home },
     { href: localizePath("/projects", locale), label: t.nav.projects },
     { href: localizePath("/developers", locale), label: t.hubs.developersTitle },
+    { href: localizePath("/lists", locale), label: t.lists.indexTitle },
     { href: localizePath("/projects/top", locale), label: t.hubs.topTitle },
     { href: localizePath("/projects/new", locale), label: t.hubs.newTitle },
     { href: localizePath("/about", locale), label: t.nav.about },

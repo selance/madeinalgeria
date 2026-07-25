@@ -50,6 +50,7 @@ function row(overrides: Partial<ProjectRow> = {}): ProjectRow {
     name: "cool-lib",
     description: "A cool library",
     descriptionAr: null,
+    readmeExcerpt: null,
     htmlUrl: "https://github.com/someone/cool-lib",
     homepage: null,
     stars: 42,
@@ -103,6 +104,15 @@ function repoStub(overrides: Partial<RepoStub> = {}): RepoStub {
     getById: vi.fn(async () => undefined),
     update: vi.fn(async () => undefined),
     bulkUpdate: vi.fn(async (ids: readonly number[]) => [...ids]),
+    listRelated: vi.fn(async () => []),
+    ownerStats: vi.fn(async () => ({
+      projectCount: 0,
+      totalStars: 0,
+      totalForks: 0,
+      firstPublished: null,
+      lastActive: null,
+      languages: [],
+    })),
     countPendingAtLeastStars: vi.fn(async () => 0),
     reviewPendingAtLeastStars: vi.fn(async () => 0),
     ...overrides,
@@ -262,6 +272,41 @@ describe("bulkReview", () => {
     });
     expect(result).toEqual({ updated: 0 });
     expect(kv.store.get("projects:version")).toBeUndefined();
+  });
+});
+
+describe("readmeExcerpt shaping", () => {
+  it("is null on the list shape but present on the detail shape", async () => {
+    const withReadme = row({ readmeExcerpt: "A long README opening." });
+
+    // List: excluded on purpose — 24 cards x ~1200 chars would bloat every
+    // grid response and every KV entry with text no card renders.
+    expect(toPublicProject(withReadme).readmeExcerpt).toBeNull();
+
+    const repo = repoStub({ getBySlug: vi.fn(async () => withReadme) });
+    const detail = await service(repo, githubStub(null)).detail("cool-lib");
+    expect(detail.readmeExcerpt).toBe("A long README opening.");
+  });
+});
+
+describe("related", () => {
+  it("returns the repo's related rows for an approved project", async () => {
+    const repo = repoStub({
+      getBySlug: vi.fn(async () => row()),
+      listRelated: vi.fn(async () => [row({ id: 2, slug: "other" })]),
+    });
+    const out = await service(repo, githubStub(null)).related("cool-lib");
+    expect(out.map((p) => p.slug)).toEqual(["other"]);
+    expect(repo.listRelated).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), 6);
+  });
+
+  it("returns empty for unknown or unapproved slugs rather than throwing", async () => {
+    // The detail page renders a 404 body; a related-strip fetch must not 500.
+    const missing = repoStub({ getBySlug: vi.fn(async () => undefined) });
+    expect(await service(missing, githubStub(null)).related("nope")).toEqual([]);
+
+    const pending = repoStub({ getBySlug: vi.fn(async () => row({ status: "pending" })) });
+    expect(await service(pending, githubStub(null)).related("cool-lib")).toEqual([]);
   });
 });
 

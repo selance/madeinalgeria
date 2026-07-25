@@ -35,8 +35,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   // Only idempotent reads. A POST response (newsletter confirm/unsubscribe)
   // must never be stored, and non-200s (404 hubs, 502 API failures) must not be
-  // cached over a subsequent good response.
-  if (context.request.method !== "GET" || response.status !== 200) return response;
+  // cached over a subsequent good response. HEAD is included so its headers
+  // mirror GET's — crawlers and uptime checks use it.
+  const method = context.request.method;
+  if ((method !== "GET" && method !== "HEAD") || response.status !== 200) return response;
 
   // Routes that set their own policy (sitemaps, RSS, badges via withEdgeCache)
   // have already decided; don't second-guess them.

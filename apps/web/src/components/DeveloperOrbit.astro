@@ -1,28 +1,42 @@
 ---
-import type { ProjectTopOwner } from "@mia/contracts";
 import { localizePath, ui, type Locale } from "../lib/i18n";
 
 /**
- * The developer wall: the directory's most-starred developers arranged as an
- * orbit, biggest at the centre and rank falling outward.
+ * The people wall: everyone who builds Made in Algeria, in one orbit.
  *
- * Size encodes RANK BAND, not stars directly. Total stars across the top 40
- * span 33x (13,170 down to 401), so a diameter-proportional bubble would make
- * the first avatar 33 times wider than the last, and even an area-proportional
- * one still swings ~6x and packs badly into rings. Banding by rank keeps the
- * ring geometry clean and honest; the exact figure is on the label, and
- * /developers is the full ranked list.
+ * Two groups share it, and the ORDER is the point. People who contributed to
+ * this repository come first and take the centre regardless of star count —
+ * they built the directory itself. The most-starred developers in the
+ * directory fill the rings outward from there.
  *
- * Every avatar is a real <a> to a developer hub, so this is also 40 crawlable
- * internal links from the home page, server-rendered with no island.
+ * Size encodes RANK BAND, not the metric directly. The two groups are measured
+ * in different units (commits vs stars) so a shared size scale would be
+ * meaningless, and total stars alone span 33x across the top 40 — a
+ * diameter-proportional bubble would make the first avatar 33 times wider than
+ * the last. Banding keeps the geometry clean and the comparison honest; each
+ * avatar's own figure, in its own unit, rides on the label.
+ *
+ * Server-rendered with no island, so the developer half is also ~39 crawlable
+ * internal links from the home page into the developer hubs.
  */
+
+export interface OrbitEntry {
+  login: string;
+  avatarUrl: string | null;
+  href: string;
+  /** Contributors link out to GitHub; developers link to their hub. */
+  external: boolean;
+  /** Commits for a contributor, total stars for a developer. */
+  metric: number;
+  kind: "contributor" | "developer";
+}
 
 interface Props {
   locale: Locale;
-  owners: ProjectTopOwner[];
+  entries: OrbitEntry[];
 }
 
-const { locale, owners } = Astro.props;
+const { locale, entries } = Astro.props;
 const t = ui[locale];
 
 /**
@@ -45,7 +59,7 @@ const RINGS = [
   { count: 21, size: 7, radius: 42, offset: -83 },
 ] as const;
 
-interface Placed extends ProjectTopOwner {
+interface Placed extends OrbitEntry {
   rank: number;
   ring: number;
   size: number;
@@ -57,11 +71,11 @@ interface Placed extends ProjectTopOwner {
 const placed: Placed[] = [];
 let index = 0;
 for (const [ringIndex, ring] of RINGS.entries()) {
-  for (let i = 0; i < ring.count && index < owners.length; i++, index++) {
-    const owner = owners[index]!;
+  for (let i = 0; i < ring.count && index < entries.length; i++, index++) {
+    const entry = entries[index]!;
     const angle = ((ring.offset + (360 / ring.count) * i) * Math.PI) / 180;
     placed.push({
-      ...owner,
+      ...entry,
       rank: index + 1,
       ring: ringIndex,
       size: ring.size,
@@ -73,54 +87,87 @@ for (const [ringIndex, ring] of RINGS.entries()) {
 
 const numLocale = locale === "ar" ? "ar-DZ" : "en";
 const centre = placed[0];
+
+/** A contributor's figure is commits; a developer's is stars. */
+function metricLabel(entry: OrbitEntry): string {
+  const value = entry.metric.toLocaleString(numLocale);
+  return entry.kind === "contributor" ? `${value} ${t.home.orbitCommits}` : `★ ${value}`;
+}
 ---
 
 {
   placed.length > 0 && (
     <div class="mb-10">
       <div class="dev-orbit relative mx-auto aspect-square w-full max-w-[34rem]">
-        {/* Recessive guide rings. Hairlines one shade off the surface, never
-            competing with the avatars they organize. */}
-        {[35, 59, 84].map((d) => (
+        {/* Depth, back to front: a wide radial wash, then the orbit lines.
+            Inner rings sit slightly brighter than outer ones so the eye falls
+            to the centre without any of it competing with the avatars. */}
+        <div
+          aria-hidden
+          class="from-primary-500/10 absolute inset-0 rounded-full bg-radial to-transparent to-70%"
+        />
+        {[
+          { d: 35, opacity: "border-white/[0.14]" },
+          { d: 59, opacity: "border-white/[0.09]" },
+          { d: 84, opacity: "border-white/[0.06]" },
+        ].map((ring) => (
           <div
             aria-hidden
-            class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/10"
-            style={`width:${d}%;height:${d}%`}
+            class:list={[
+              "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border",
+              ring.opacity,
+            ]}
+            style={`width:${ring.d}%;height:${ring.d}%`}
           />
         ))}
         {/* Soft focus behind the centre, so rank 1 reads as the anchor. */}
         <div
           aria-hidden
-          class="bg-primary-500/20 absolute left-1/2 top-1/2 size-[26%] -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl"
+          class="bg-primary-500/25 absolute left-1/2 top-1/2 size-[26%] -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl"
         />
 
-        {placed.map((owner) => (
-          <a
-            href={localizePath(`/developers/${encodeURIComponent(owner.login)}`, locale)}
-            data-ring={owner.ring}
-            title={`${owner.login} — ${owner.totalStars.toLocaleString(numLocale)} ★`}
-            class="dev-orbit__item group absolute -translate-x-1/2 -translate-y-1/2 focus:outline-none"
-            style={`left:${owner.left}%;top:${owner.top}%;width:${owner.size}%;--delay:${(owner.rank % 7) * 0.45}s`}
-          >
-            <img
-              src={owner.avatarUrl ?? ""}
-              alt={owner.login}
-              loading={owner.ring < 2 ? "eager" : "lazy"}
-              decoding="async"
-              class="aspect-square w-full rounded-full border-2 !border-neutral-800 bg-neutral-800 object-cover transition duration-300 group-hover:!border-primary-400 group-hover:scale-110 group-focus-visible:!border-primary-400 group-focus-visible:scale-110"
-            />
-            {/* Label on hover AND focus — keyboard parity, and the exact figure
-                the size deliberately doesn't encode. */}
-            <span
-              class="pointer-events-none absolute left-1/2 top-full z-20 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-neutral-900 px-2 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+        {/* The rotor carries the avatars around the orbit; each avatar's inner
+            wrapper counter-rotates at the same rate so faces stay upright. */}
+        <div class="dev-orbit__rotor absolute inset-0">
+          {placed.map((entry) => (
+            <a
+              href={entry.href}
+              data-ring={entry.ring}
+              data-kind={entry.kind}
+              {...(entry.external ? { target: "_blank", rel: "noreferrer" } : {})}
+              title={`${entry.login} — ${metricLabel(entry)}`}
+              class="dev-orbit__item group absolute -translate-x-1/2 -translate-y-1/2 focus:outline-none"
+              style={`left:${entry.left}%;top:${entry.top}%;width:${entry.size}%`}
             >
-              <span dir="ltr">{owner.login}</span>
-              <span class="text-primary-300 ms-1.5" dir="ltr">
-                ★ {owner.totalStars.toLocaleString(numLocale)}
-              </span>
-            </span>
-          </a>
-        ))}
+              <div class="dev-orbit__upright relative">
+                <img
+                  src={entry.avatarUrl ?? ""}
+                  alt={entry.login}
+                  loading={entry.ring < 2 ? "eager" : "lazy"}
+                  decoding="async"
+                  class:list={[
+                    "aspect-square w-full rounded-full border-2 bg-neutral-800 object-cover transition duration-300 group-hover:scale-110 group-hover:!border-primary-400 group-focus-visible:scale-110 group-focus-visible:!border-primary-400",
+                    // Repo contributors wear the brand ring and a halo, so they
+                    // read as a distinct group before any label appears.
+                    entry.kind === "contributor"
+                      ? "ring-primary-500/30 !border-primary-400 ring-4"
+                      : "!border-neutral-700",
+                  ]}
+                />
+                {/* Label on hover AND focus — keyboard parity, and the exact
+                    figure the size deliberately doesn't encode. */}
+                <span
+                  class="pointer-events-none absolute left-1/2 top-full z-20 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-neutral-900/95 px-2 py-1 text-xs font-semibold text-white opacity-0 shadow-lg ring-1 ring-white/10 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                >
+                  <span dir="ltr">{entry.login}</span>
+                  <span class="text-primary-300 ms-1.5" dir="ltr">
+                    {metricLabel(entry)}
+                  </span>
+                </span>
+              </div>
+            </a>
+          ))}
+        </div>
       </div>
 
       {/* The centre developer is direct-labelled: the one value worth stating
@@ -141,28 +188,42 @@ const centre = placed[0];
 }
 
 <style>
-  /* A slow, staggered drift so the wall feels alive rather than animated. */
-  .dev-orbit__item {
-    animation: dev-orbit-float 7s ease-in-out infinite;
-    animation-delay: var(--delay, 0s);
+  /*
+   * One slow revolution, not 40 separate drifts: a single composited transform
+   * on the rotor, with each avatar's wrapper counter-rotating at the same rate
+   * so faces (and labels) stay upright. 150s is deliberately below the
+   * threshold where the motion reads as "animation" — it should feel alive, not
+   * busy.
+   */
+  .dev-orbit__rotor {
+    animation: dev-orbit-spin 150s linear infinite;
   }
-  @keyframes dev-orbit-float {
-    0%,
-    100% {
-      transform: translate(-50%, -50%);
-    }
-    50% {
-      transform: translate(-50%, calc(-50% - 5px));
+  .dev-orbit__upright {
+    animation: dev-orbit-spin 150s linear infinite reverse;
+  }
+  @keyframes dev-orbit-spin {
+    to {
+      transform: rotate(360deg);
     }
   }
-  /* Hover/focus must beat the drift, or the avatar snaps back mid-animation. */
+  /*
+   * Freeze the whole system while the user is interacting with it. Without
+   * this, avatars drift out from under the cursor mid-click and the hover
+   * label slides away as you read it.
+   */
+  .dev-orbit:hover .dev-orbit__rotor,
+  .dev-orbit:hover .dev-orbit__upright,
+  .dev-orbit:focus-within .dev-orbit__rotor,
+  .dev-orbit:focus-within .dev-orbit__upright {
+    animation-play-state: paused;
+  }
   .dev-orbit__item:hover,
   .dev-orbit__item:focus-visible {
-    animation-play-state: paused;
     z-index: 10;
   }
   @media (prefers-reduced-motion: reduce) {
-    .dev-orbit__item {
+    .dev-orbit__rotor,
+    .dev-orbit__upright {
       animation: none;
     }
   }

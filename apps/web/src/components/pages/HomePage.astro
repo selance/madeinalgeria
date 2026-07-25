@@ -2,7 +2,7 @@
 import Base from "../../layouts/Base.astro";
 import ProjectCard, { compactCount } from "../react/ProjectCard";
 import BrowseBy from "../BrowseBy.astro";
-import DeveloperOrbit from "../DeveloperOrbit.astro";
+import DeveloperOrbit, { type OrbitEntry } from "../DeveloperOrbit.astro";
 import { GITHUB_CONTRIBUTORS_API, GITHUB_URL } from "../../lib/site";
 import { apiGet } from "../../lib/api";
 import { organizationJsonLd, websiteJsonLd } from "../../lib/jsonld";
@@ -58,6 +58,8 @@ interface Contributor {
   login: string;
   avatar_url: string;
   html_url: string;
+  /** Commits to THIS repository — the figure their orbit badge shows. */
+  contributions: number;
   type?: string;
 }
 const contributors = await (async (): Promise<Contributor[]> => {
@@ -84,6 +86,40 @@ const contributors = await (async (): Promise<Contributor[]> => {
 const topOwners =
   (await apiGet<ProjectTopOwner[]>(Astro.locals.runtime?.env, "/v1/projects/facets/top-owners?limit=40"))
     .data ?? [];
+
+// The orbit wall, in one ordered list.
+//
+// People who contributed to this repository come FIRST and take the centre,
+// whatever their star count — they built the directory itself. The most-starred
+// developers in the directory fill the rings outward from there, minus anyone
+// already placed as a contributor, so nobody appears twice.
+//
+// Contributors link to GitHub, where "26 commits" is actually verifiable;
+// developers link to their hub here. Capped at the orbit's 40 seats.
+const contributorLogins = new Set(contributors.map((c) => c.login.toLowerCase()));
+const orbitEntries: OrbitEntry[] = [
+  ...contributors
+    .slice()
+    .sort((a, b) => b.contributions - a.contributions)
+    .map((c) => ({
+      login: c.login,
+      avatarUrl: c.avatar_url,
+      href: c.html_url,
+      external: true,
+      metric: c.contributions,
+      kind: "contributor" as const,
+    })),
+  ...topOwners
+    .filter((o) => !contributorLogins.has(o.login.toLowerCase()))
+    .map((o) => ({
+      login: o.login,
+      avatarUrl: o.avatarUrl,
+      href: localizePath(`/developers/${encodeURIComponent(o.login)}`, locale),
+      external: false,
+      metric: o.totalStars,
+      kind: "developer" as const,
+    })),
+].slice(0, 40);
 
 // The hero's floating stack: three showcase projects as static mini-cards —
 // featured when available, top-starred otherwise, so the desktop hero's side
@@ -294,38 +330,11 @@ const stats = [
         <p class="mx-auto mb-8 max-w-xl text-neutral-300">{t.home.contribBody}</p>
 
         {
-          topOwners.length > 0 && (
-            <div class="mb-2">
-              <h3 class="mb-2 text-lg font-bold text-white">{t.home.orbitTitle}</h3>
-              <p class="mx-auto mb-6 max-w-lg text-sm text-neutral-400">{t.home.orbitBody}</p>
-            </div>
+          orbitEntries.length > 0 && (
+            <h3 class="mb-6 text-lg font-bold text-white">{t.home.orbitTitle}</h3>
           )
         }
-        <DeveloperOrbit locale={locale} owners={topOwners} />
-
-        {
-          contributors.length > 0 && (
-            <div class="mb-9 flex flex-col items-center gap-3">
-              <div class="flex flex-wrap items-center justify-center gap-2">
-                {contributors.slice(0, 16).map((c) => (
-                  <a href={c.html_url} target="_blank" rel="noreferrer" title={c.login}>
-                    <img
-                      src={c.avatar_url}
-                      alt={c.login}
-                      loading="lazy"
-                      class="size-11 rounded-full border-2 !border-neutral-800 transition-transform hover:scale-110 hover:!border-primary-400"
-                    />
-                  </a>
-                ))}
-              </div>
-              {contributors.length > 1 && (
-                <p class="text-sm text-neutral-400">
-                  {contributors.length.toLocaleString(numLocale)} {t.home.contributorsWord}
-                </p>
-              )}
-            </div>
-          )
-        }
+        <DeveloperOrbit locale={locale} entries={orbitEntries} />
 
         <a
           href={GITHUB_URL}

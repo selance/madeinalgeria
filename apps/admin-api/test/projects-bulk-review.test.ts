@@ -54,8 +54,12 @@ function postAs(token: string, body: unknown): RequestInit {
   };
 }
 
-/** Insert `n` pending rows, returning their ids. */
-async function seedPending(n: number, prefix: string): Promise<number[]> {
+/** Insert `n` rows, returning their ids. */
+async function seedPending(
+  n: number,
+  prefix: string,
+  opts: { stars?: number; status?: string } = {},
+): Promise<number[]> {
   const now = Math.floor(Date.now() / 1000);
   const ids: number[] = [];
   for (let i = 0; i < n; i++) {
@@ -64,13 +68,30 @@ async function seedPending(n: number, prefix: string): Promise<number[]> {
       `INSERT INTO projects
          (slug, repo_full_name, name, html_url, stars, owner_login, status, source,
           is_featured, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 10, ?, 'pending', 'seed', 0, ?, ?) RETURNING id`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'seed', 0, ?, ?) RETURNING id`,
     )
-      .bind(slug, `${prefix}/${slug}`, slug, `https://github.com/${prefix}/${slug}`, prefix, now, now)
+      .bind(
+        slug,
+        `${prefix}/${slug}`,
+        slug,
+        `https://github.com/${prefix}/${slug}`,
+        opts.stars ?? 10,
+        prefix,
+        opts.status ?? "pending",
+        now,
+        now,
+      )
       .run<{ id: number }>();
     ids.push(results[0]!.id);
   }
   return ids;
+}
+
+async function statusOf(id: number): Promise<string> {
+  const row = await env.DB_CORE.prepare("SELECT status FROM projects WHERE id = ?")
+    .bind(id)
+    .first<{ status: string }>();
+  return row!.status;
 }
 
 async function statusesOf(ids: number[]): Promise<string[]> {
@@ -132,6 +153,53 @@ describe("POST /v1/projects/bulk-review", () => {
   it("rejects a status outside approved/rejected", async () => {
     const token = await adminToken();
     const res = await app.request(ROUTE, postAs(token, { ids: [1], status: "pending" }), env);
+    expect(res.status).toBe(400);
+  });
+
+  it("threshold sweep approves only pending rows at or above the bar", async () => {
+    const token = await adminToken();
+    const above = await seedPending(3, "thr-above", { stars: 40 });
+    const below = await seedPending(2, "thr-below", { stars: 4 });
+    // Already-rejected AND above the bar: a sweep must not resurrect it.
+    const [rejected] = await seedPending(1, "thr-rejected", { stars: 90, status: "rejected" });
+
+    const res = await app.request(
+      "/v1/projects/bulk-review-by-stars",
+      postAs(token, { minStars: 10, status: "approved" }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const { updated } = ((await res.json()) as { data: { updated: number } }).data;
+    expect(updated).toBeGreaterThanOrEqual(3);
+
+    for (const id of above) expect(await statusOf(id)).toBe("approved");
+    for (const id of below) expect(await statusOf(id)).toBe("pending");
+    expect(await statusOf(rejected!)).toBe("rejected");
+  });
+
+  it("review-preview counts without writing", async () => {
+    const token = await adminToken();
+    const ids = await seedPending(4, "preview", { stars: 500 });
+
+    const res = await app.request(
+      "/v1/projects/review-preview?minStars=500",
+      { headers: { Authorization: `Bearer ${token}` } },
+      env,
+    );
+    expect(res.status).toBe(200);
+    const { count } = ((await res.json()) as { data: { count: number } }).data;
+    expect(count).toBeGreaterThanOrEqual(4);
+
+    for (const id of ids) expect(await statusOf(id)).toBe("pending");
+  });
+
+  it("rejects a negative threshold", async () => {
+    const token = await adminToken();
+    const res = await app.request(
+      "/v1/projects/bulk-review-by-stars",
+      postAs(token, { minStars: -1, status: "approved" }),
+      env,
+    );
     expect(res.status).toBe(400);
   });
 

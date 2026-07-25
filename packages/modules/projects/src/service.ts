@@ -9,6 +9,7 @@ import type {
   ProjectOwnerFacet,
   ProjectTopicFacet,
   PublicProject,
+  BulkReviewByStars,
   BulkReviewProjects,
   ReviewProject,
   SitemapEntry,
@@ -251,6 +252,25 @@ export class ProjectsService {
     });
     if (updatedIds.length > 0) await this.invalidate();
     return { updated: updatedIds.length };
+  }
+
+  /** How many pending projects a threshold sweep would touch right now. */
+  previewPendingAtLeastStars(minStars: number): Promise<number> {
+    return this.repo.countPendingAtLeastStars(minStars);
+  }
+
+  /**
+   * Threshold review — the practical way to clear thousands of pending rows.
+   * Only ever moves rows out of `pending`, so re-running it cannot undo an
+   * earlier manual decision.
+   */
+  async bulkReviewByStars(input: BulkReviewByStars): Promise<{ updated: number }> {
+    const updated = await this.repo.reviewPendingAtLeastStars(input.minStars, {
+      status: input.status,
+      ...(input.status === "approved" ? { approvedAt: new Date() } : {}),
+    });
+    if (updated > 0) await this.invalidate();
+    return { updated };
   }
 
   /** Re-sync GitHub metadata into the row (manual admin action). */

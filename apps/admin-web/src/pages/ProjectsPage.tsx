@@ -36,8 +36,10 @@ import { useDebounce } from "@/hooks/useDebounce";
 import {
   pickName,
   useAdminProjects,
+  useBulkReviewByStars,
   useBulkReviewProjects,
   useProjectCounts,
+  useReviewPreview,
   useReferenceList,
   useRefreshProject,
   useReviewProject,
@@ -121,6 +123,8 @@ const ProjectsPage = () => {
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkTarget, setBulkTarget] = useState<"approved" | "rejected" | null>(null);
+  const [thresholdOpen, setThresholdOpen] = useState(false);
+  const [minStarsInput, setMinStarsInput] = useState("10");
   const [approveTarget, setApproveTarget] = useState<ProjectRow | null>(null);
   const [rejectTarget, setRejectTarget] = useState<ProjectRow | null>(null);
   const [editTarget, setEditTarget] = useState<ProjectRow | null>(null);
@@ -137,6 +141,13 @@ const ProjectsPage = () => {
   const counts = useProjectCounts();
   const review = useReviewProject();
   const bulkReview = useBulkReviewProjects();
+  const bulkByStars = useBulkReviewByStars();
+
+  // Debounced so typing a threshold doesn't fire a count per keystroke.
+  const debouncedMinStars = useDebounce(minStarsInput, 300);
+  const parsedMinStars = Number.parseInt(debouncedMinStars, 10);
+  const minStarsValid = Number.isInteger(parsedMinStars) && parsedMinStars >= 0;
+  const preview = useReviewPreview(minStarsValid ? parsedMinStars : 0, thresholdOpen && minStarsValid);
   const updateProject = useUpdateProject();
   const refresh = useRefreshProject();
 
@@ -260,6 +271,24 @@ const ProjectsPage = () => {
       });
       setSelectedIds(new Set());
       setBulkTarget(null);
+    } catch {
+      toastManager.add({ title: "فشلت العملية", type: "error" });
+    }
+  };
+
+  const onThresholdApprove = async () => {
+    if (!minStarsValid) return;
+    try {
+      const { updated } = await bulkByStars.mutateAsync({
+        minStars: parsedMinStars,
+        status: "approved",
+      });
+      toastManager.add({
+        title: `تم قبول ${updated.toLocaleString("ar-DZ")} مشروع`,
+        description: `كل المشاريع قيد المراجعة بـ ${parsedMinStars.toLocaleString("ar-DZ")} نجمة فأكثر`,
+        type: "success",
+      });
+      setThresholdOpen(false);
     } catch {
       toastManager.add({ title: "فشلت العملية", type: "error" });
     }
@@ -493,6 +522,9 @@ const ProjectsPage = () => {
                   ))}
                 </SelectContent>
               </Select>
+              <Button variant="dark-outline" size="sm" onClick={() => setThresholdOpen(true)}>
+                قبول حسب النجوم
+              </Button>
               <span className="text-sm text-neutral-500">{total.toLocaleString("ar-DZ")} مشروع</span>
             </div>
           }
@@ -543,6 +575,70 @@ const ProjectsPage = () => {
       />
 
       {/* Approve — confirm dialog */}
+      <Dialog
+        open={thresholdOpen}
+        onOpenChange={(open: boolean) => !open && !bulkByStars.isPending && setThresholdOpen(false)}
+      >
+        <DialogPopup dir="rtl" className="sm:max-w-md">
+          <DialogHeader dir="rtl">
+            <DialogTitle>قبول حسب عدد النجوم</DialogTitle>
+            <DialogDescription>
+              يقبل كل المشاريع قيد المراجعة التي تساوي أو تتجاوز عدد النجوم المحدد. لا يمسّ المشاريع
+              المقبولة أو المرفوضة سابقاً.
+            </DialogDescription>
+          </DialogHeader>
+          <div dir="rtl" className="space-y-4">
+            <FieldRoot>
+              <Label htmlFor="minStars">الحد الأدنى للنجوم</Label>
+              <Input
+                id="minStars"
+                type="number"
+                min={0}
+                value={minStarsInput}
+                onChange={(e) => setMinStarsInput(e.target.value)}
+                disabled={bulkByStars.isPending}
+                data-invalid={!minStarsValid || undefined}
+              />
+              {!minStarsValid && (
+                <p className="text-error-600 pr-2.5 text-xs">أدخل رقماً صحيحاً أكبر من أو يساوي 0</p>
+              )}
+            </FieldRoot>
+
+            <div className="rounded bg-neutral-50 p-3 text-sm text-neutral-600">
+              {!minStarsValid ? (
+                "—"
+              ) : preview.isLoading ? (
+                "جاري الحساب..."
+              ) : preview.isError ? (
+                <span className="text-error-600">تعذّر حساب العدد</span>
+              ) : (
+                <>
+                  سيتم قبول{" "}
+                  <span className="font-semibold text-neutral-800">
+                    {(preview.data?.count ?? 0).toLocaleString("ar-DZ")}
+                  </span>{" "}
+                  مشروع
+                </>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <DialogClose className={cn(buttonVariants({ variant: "light-solid", size: "sm" }))}>
+                إلغاء
+              </DialogClose>
+              <Button
+                size="sm"
+                variant="success-solid"
+                disabled={bulkByStars.isPending || !minStarsValid || (preview.data?.count ?? 0) === 0}
+                onClick={() => void onThresholdApprove()}
+              >
+                {bulkByStars.isPending ? "جاري التنفيذ..." : "قبول"}
+              </Button>
+            </div>
+          </div>
+        </DialogPopup>
+      </Dialog>
+
       <Dialog
         open={bulkTarget !== null}
         onOpenChange={(open: boolean) => !open && !bulkReview.isPending && setBulkTarget(null)}

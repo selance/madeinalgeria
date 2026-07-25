@@ -103,6 +103,8 @@ function repoStub(overrides: Partial<RepoStub> = {}): RepoStub {
     getById: vi.fn(async () => undefined),
     update: vi.fn(async () => undefined),
     bulkUpdate: vi.fn(async (ids: readonly number[]) => [...ids]),
+    countPendingAtLeastStars: vi.fn(async () => 0),
+    reviewPendingAtLeastStars: vi.fn(async () => 0),
     ...overrides,
   };
 }
@@ -259,6 +261,60 @@ describe("bulkReview", () => {
       status: "approved",
     });
     expect(result).toEqual({ updated: 0 });
+    expect(kv.store.get("projects:version")).toBeUndefined();
+  });
+});
+
+describe("bulkReviewByStars", () => {
+  it("approve stamps approvedAt and passes the threshold through", async () => {
+    const repo = repoStub({ reviewPendingAtLeastStars: vi.fn(async () => 994) });
+    const result = await service(repo, githubStub(null)).bulkReviewByStars({
+      minStars: 10,
+      status: "approved",
+    });
+    expect(result).toEqual({ updated: 994 });
+    const [minStars, fields] = repo.reviewPendingAtLeastStars.mock.calls[0] as [
+      number,
+      Record<string, unknown>,
+    ];
+    expect(minStars).toBe(10);
+    expect(fields["status"]).toBe("approved");
+    expect(fields["approvedAt"]).toBeInstanceOf(Date);
+  });
+
+  it("reject does not stamp approvedAt", async () => {
+    const repo = repoStub({ reviewPendingAtLeastStars: vi.fn(async () => 3) });
+    await service(repo, githubStub(null)).bulkReviewByStars({ minStars: 0, status: "rejected" });
+    const fields = repo.reviewPendingAtLeastStars.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(fields["approvedAt"]).toBeUndefined();
+  });
+
+  it("bumps the cache version once for the whole sweep", async () => {
+    const kv = memoryKV();
+    const repo = repoStub({ reviewPendingAtLeastStars: vi.fn(async () => 994) });
+    await service(repo, githubStub(null), kv).bulkReviewByStars({
+      minStars: 10,
+      status: "approved",
+    });
+    expect(kv.store.get("projects:version")).toBe("1");
+  });
+
+  it("skips the cache bump when the threshold matches nothing", async () => {
+    const kv = memoryKV();
+    const result = await service(repoStub(), githubStub(null), kv).bulkReviewByStars({
+      minStars: 999_999,
+      status: "approved",
+    });
+    expect(result).toEqual({ updated: 0 });
+    expect(kv.store.get("projects:version")).toBeUndefined();
+  });
+
+  it("preview does not write anything", async () => {
+    const kv = memoryKV();
+    const repo = repoStub({ countPendingAtLeastStars: vi.fn(async () => 42) });
+    const n = await service(repo, githubStub(null), kv).previewPendingAtLeastStars(10);
+    expect(n).toBe(42);
+    expect(repo.reviewPendingAtLeastStars).not.toHaveBeenCalled();
     expect(kv.store.get("projects:version")).toBeUndefined();
   });
 });

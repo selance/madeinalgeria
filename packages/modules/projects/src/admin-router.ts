@@ -2,8 +2,10 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { AppError } from "@mia/core";
 import {
+  bulkReviewByStarsSchema,
   bulkReviewProjectsSchema,
   listAdminProjectsQuerySchema,
+  reviewPreviewQuerySchema,
   reviewProjectSchema,
   updateProjectSchema,
 } from "@mia/contracts";
@@ -53,6 +55,20 @@ export function createProjectsAdminRouter({ getService }: ProjectsAdminDeps) {
   router.post("/bulk-review", async (c) => {
     const input = await parseBody(c, bulkReviewProjectsSchema);
     return c.json({ data: await getService(c).bulkReview(input) });
+  });
+
+  // How many pending rows a threshold sweep would touch. Read-only, so the
+  // admin sees the blast radius before confirming it.
+  router.get("/review-preview", async (c) => {
+    const parsed = reviewPreviewQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) throw AppError.badRequest("Validation failed", parsed.error.issues);
+    const count = await getService(c).previewPendingAtLeastStars(parsed.data.minStars);
+    return c.json({ data: { count } });
+  });
+
+  router.post("/bulk-review-by-stars", async (c) => {
+    const input = await parseBody(c, bulkReviewByStarsSchema);
+    return c.json({ data: await getService(c).bulkReviewByStars(input) });
   });
 
   router.patch("/:id", async (c) => {

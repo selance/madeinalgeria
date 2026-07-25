@@ -77,6 +77,25 @@ export const bulkReviewProjectsSchema = z.object({
 });
 export type BulkReviewProjects = z.infer<typeof bulkReviewProjectsSchema>;
 
+/**
+ * Threshold review: act on every PENDING project at or above a star count.
+ *
+ * The id-list form above cannot clear a backlog of thousands without the admin
+ * paging through all of it, so this trades per-row inspection for a star bar
+ * plus a confirmed count. It only ever moves rows OUT of `pending`, so it can
+ * never silently revert an already-reviewed project.
+ */
+export const reviewPreviewQuerySchema = z.object({
+  minStars: z.coerce.number().int().min(0).max(1_000_000).default(0),
+});
+export type ReviewPreviewQuery = z.infer<typeof reviewPreviewQuerySchema>;
+
+export const bulkReviewByStarsSchema = z.object({
+  minStars: z.number().int().min(0).max(1_000_000),
+  status: z.enum(["approved", "rejected"]),
+});
+export type BulkReviewByStars = z.infer<typeof bulkReviewByStarsSchema>;
+
 export const updateProjectSchema = z
   .object({
     name: z.string().trim().min(1).max(120),

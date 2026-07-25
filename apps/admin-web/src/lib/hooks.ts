@@ -378,6 +378,30 @@ export function useBulkReviewProjects() {
   });
 }
 
+/**
+ * How many pending projects a star-threshold sweep would touch. Read-only, so
+ * the admin sees the blast radius before confirming it.
+ */
+export function useReviewPreview(minStars: number, enabled: boolean) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: [...queryKeys.projects.all, "review-preview", minStars],
+    queryFn: () => api.get<{ count: number }>(`v1/projects/review-preview?minStars=${minStars}`),
+    enabled,
+  });
+}
+
+/** Approve or reject every pending project at or above a star count. */
+export function useBulkReviewByStars() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { minStars: number; status: "approved" | "rejected" }) =>
+      api.post<{ updated: number }>("v1/projects/bulk-review-by-stars", input),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.projects.all }),
+  });
+}
+
 export function useUpdateProject() {
   const api = useApiClient();
   const qc = useQueryClient();

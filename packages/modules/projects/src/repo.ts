@@ -256,4 +256,37 @@ export class ProjectsRepo {
     );
     return rows.map((r) => r.id);
   }
+
+  /** How many PENDING projects sit at or above `minStars`. Powers the preview. */
+  async countPendingAtLeastStars(minStars: number): Promise<number> {
+    const row = await this.db
+      .select({ n: count() })
+      .from(p())
+      .where(and(eq(p().status, "pending"), sql`${p().stars} >= ${minStars}`))
+      .get();
+    return row?.n ?? 0;
+  }
+
+  /**
+   * Review every pending project at or above a star count, in ONE statement.
+   *
+   * Deliberately scoped to `status = 'pending'`: a threshold sweep must never
+   * touch a row someone already reviewed, otherwise re-running it would revert
+   * a manual rejection. No chunking is needed because the ids never leave the
+   * database — this is a filtered UPDATE, not an `IN (...)` list, so D1's
+   * 100-param limit is not in play.
+   */
+  async reviewPendingAtLeastStars(
+    minStars: number,
+    fields: Partial<NewProjectRow>,
+  ): Promise<number> {
+    const matched = await this.countPendingAtLeastStars(minStars);
+    if (matched === 0) return 0;
+    await this.db
+      .update(p())
+      .set({ ...fields, updatedAt: new Date() })
+      .where(and(eq(p().status, "pending"), sql`${p().stars} >= ${minStars}`))
+      .run();
+    return matched;
+  }
 }

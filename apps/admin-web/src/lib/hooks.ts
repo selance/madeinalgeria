@@ -359,6 +359,25 @@ export function useReviewProject() {
   });
 }
 
+/**
+ * Review many projects in one request. Clearing a discovery backlog means
+ * thousands of pending rows, and one request per project is not a workable
+ * review flow. Ids are always explicit — the admin has seen these rows.
+ */
+export function useBulkReviewProjects() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { ids: number[]; status: "approved" | "rejected"; reviewNotes?: string }) =>
+      api.post<{ updated: number }>("v1/projects/bulk-review", {
+        ids: input.ids,
+        status: input.status,
+        ...(input.reviewNotes ? { reviewNotes: input.reviewNotes } : {}),
+      }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.projects.all }),
+  });
+}
+
 export function useUpdateProject() {
   const api = useApiClient();
   const qc = useQueryClient();

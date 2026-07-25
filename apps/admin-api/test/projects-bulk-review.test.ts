@@ -1,0 +1,147 @@
+import { env } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import { getAuth } from "../src/container";
+import { BULK_REVIEW_MAX_IDS } from "@mia/contracts";
+
+/**
+ * Bulk review exists because discovery lands thousands of rows as `pending` and
+ * the per-project endpoint cannot clear that backlog.
+ *
+ * The case that matters here is the D1 statement limit: the repo chunks ids at
+ * 80 per UPDATE because the SET clause spends bound params too, so a batch that
+ * crosses the boundary is the one that would break in production and nowhere
+ * else. Everything else (approvedAt stamping, single cache bump, partial
+ * matches) is unit-tested in @mia/module-projects against a stubbed repo.
+ */
+
+const app = createApp();
+const ROUTE = "/v1/projects/bulk-review";
+const PASSWORD = "Str0ngPassw0rd!";
+const ADMIN = "gate@example.com";
+
+let ipSeq = 200;
+const signInInit = (email: string): RequestInit => {
+  const ip = `10.0.1.${++ipSeq}`;
+  return {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip, "X-Forwarded-For": ip },
+    body: JSON.stringify({ email, password: PASSWORD }),
+  };
+};
+
+async function adminToken(): Promise<string> {
+  try {
+    await getAuth(env).api.signUpEmail({
+      body: { email: ADMIN, password: PASSWORD, name: "Gate" },
+    });
+  } catch (error) {
+    if (!String((error as Error).message).includes("already exists")) throw error;
+  }
+  await env.DB_CORE.prepare("UPDATE user SET role = 'admin', email_verified = 1 WHERE email = ?")
+    .bind(ADMIN)
+    .run();
+  const res = await app.request("/v1/auth/sign-in/email", signInInit(ADMIN), env);
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { token: string }).token;
+}
+
+function postAs(token: string, body: unknown): RequestInit {
+  return {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  };
+}
+
+/** Insert `n` pending rows, returning their ids. */
+async function seedPending(n: number, prefix: string): Promise<number[]> {
+  const now = Math.floor(Date.now() / 1000);
+  const ids: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const slug = `${prefix}-${i}`;
+    const { results } = await env.DB_CORE.prepare(
+      `INSERT INTO projects
+         (slug, repo_full_name, name, html_url, stars, owner_login, status, source,
+          is_featured, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 10, ?, 'pending', 'seed', 0, ?, ?) RETURNING id`,
+    )
+      .bind(slug, `${prefix}/${slug}`, slug, `https://github.com/${prefix}/${slug}`, prefix, now, now)
+      .run<{ id: number }>();
+    ids.push(results[0]!.id);
+  }
+  return ids;
+}
+
+async function statusesOf(ids: number[]): Promise<string[]> {
+  const { results } = await env.DB_CORE.prepare(
+    `SELECT status FROM projects WHERE id IN (${ids.map(() => "?").join(",")})`,
+  )
+    .bind(...ids)
+    .run<{ status: string }>();
+  return results.map((r) => r.status);
+}
+
+describe("POST /v1/projects/bulk-review", () => {
+  it("401s an anonymous caller", async () => {
+    const res = await app.request(ROUTE, postAs("", { ids: [1], status: "approved" }), env);
+    expect(res.status).toBe(401);
+  });
+
+  it("approves a batch that spans more than one 80-id D1 chunk", async () => {
+    const token = await adminToken();
+    // 85 > the 80-id chunk size, so this needs two UPDATE statements to succeed.
+    const ids = await seedPending(85, "chunkspan");
+
+    const res = await app.request(ROUTE, postAs(token, { ids, status: "approved" }), env);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: { updated: number } }).data.updated).toBe(85);
+
+    const statuses = await statusesOf(ids);
+    expect(statuses).toHaveLength(85);
+    expect(statuses.every((s) => s === "approved")).toBe(true);
+  });
+
+  it("counts only rows that existed, ignoring unknown ids", async () => {
+    const token = await adminToken();
+    const ids = await seedPending(2, "partial");
+
+    const res = await app.request(
+      ROUTE,
+      postAs(token, { ids: [...ids, 999_999], status: "approved" }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: { updated: number } }).data.updated).toBe(2);
+  });
+
+  it("rejects an empty id list", async () => {
+    const token = await adminToken();
+    const res = await app.request(ROUTE, postAs(token, { ids: [], status: "approved" }), env);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("bad_request");
+  });
+
+  it("rejects a batch over the cap", async () => {
+    const token = await adminToken();
+    const ids = Array.from({ length: BULK_REVIEW_MAX_IDS + 1 }, (_, i) => i + 1);
+    const res = await app.request(ROUTE, postAs(token, { ids, status: "approved" }), env);
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects a status outside approved/rejected", async () => {
+    const token = await adminToken();
+    const res = await app.request(ROUTE, postAs(token, { ids: [1], status: "pending" }), env);
+    expect(res.status).toBe(400);
+  });
+
+  it("is not shadowed by the /:id param route", async () => {
+    // `bulk-review` must resolve as a literal path, not as id="bulk-review".
+    const token = await adminToken();
+    const res = await app.request(ROUTE, postAs(token, { ids: [], status: "approved" }), env);
+    // A 400 from the body schema proves we reached THIS handler; the /:id
+    // family would have failed on the id parse instead.
+    const body = (await res.json()) as { error: { message: string } };
+    expect(body.error.message).toBe("Validation failed");
+  });
+});

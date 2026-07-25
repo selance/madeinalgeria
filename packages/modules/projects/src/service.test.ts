@@ -102,6 +102,7 @@ function repoStub(overrides: Partial<RepoStub> = {}): RepoStub {
     countsByStatus: vi.fn(async () => ({})),
     getById: vi.fn(async () => undefined),
     update: vi.fn(async () => undefined),
+    bulkUpdate: vi.fn(async (ids: readonly number[]) => [...ids]),
     ...overrides,
   };
 }
@@ -205,6 +206,60 @@ describe("review", () => {
     const fields = repo.update.mock.calls[0]?.[1] as Record<string, unknown>;
     expect(fields["approvedAt"]).toBeUndefined();
     expect(fields["reviewNotes"]).toBe("spam");
+  });
+});
+
+describe("bulkReview", () => {
+  it("approve stamps approvedAt once for the whole batch", async () => {
+    const repo = repoStub();
+    await service(repo, githubStub(null)).bulkReview({ ids: [1, 2, 3], status: "approved" });
+    expect(repo.bulkUpdate).toHaveBeenCalledTimes(1);
+    const [ids, fields] = repo.bulkUpdate.mock.calls[0] as [number[], Record<string, unknown>];
+    expect(ids).toEqual([1, 2, 3]);
+    expect(fields["status"]).toBe("approved");
+    expect(fields["approvedAt"]).toBeInstanceOf(Date);
+  });
+
+  it("reject does not stamp approvedAt and carries the notes", async () => {
+    const repo = repoStub();
+    await service(repo, githubStub(null)).bulkReview({
+      ids: [7],
+      status: "rejected",
+      reviewNotes: "not Algerian",
+    });
+    const fields = repo.bulkUpdate.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(fields["approvedAt"]).toBeUndefined();
+    expect(fields["reviewNotes"]).toBe("not Algerian");
+  });
+
+  it("bumps the cache version exactly once, not once per row", async () => {
+    const kv = memoryKV();
+    await service(repoStub(), githubStub(null), kv).bulkReview({
+      ids: [1, 2, 3, 4, 5],
+      status: "approved",
+    });
+    expect(kv.store.get("projects:version")).toBe("1");
+  });
+
+  it("reports the rows actually written, not the ids requested", async () => {
+    // An id can vanish between the admin loading the table and hitting approve.
+    const repo = repoStub({ bulkUpdate: vi.fn(async () => [1, 3]) });
+    const result = await service(repo, githubStub(null)).bulkReview({
+      ids: [1, 2, 3],
+      status: "approved",
+    });
+    expect(result).toEqual({ updated: 2 });
+  });
+
+  it("skips the cache bump when nothing matched", async () => {
+    const kv = memoryKV();
+    const repo = repoStub({ bulkUpdate: vi.fn(async () => []) });
+    const result = await service(repo, githubStub(null), kv).bulkReview({
+      ids: [999],
+      status: "approved",
+    });
+    expect(result).toEqual({ updated: 0 });
+    expect(kv.store.get("projects:version")).toBeUndefined();
   });
 });
 

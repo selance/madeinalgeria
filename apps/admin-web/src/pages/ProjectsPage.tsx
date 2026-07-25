@@ -8,6 +8,7 @@ import { formatDateAr } from "@mia/core";
 import { useToast } from "@mia/ui/components/toast";
 import { Badge } from "@mia/ui/components/badge";
 import { Button } from "@mia/ui/components/button";
+import { Checkbox } from "@mia/ui/components/checkbox";
 import { Input } from "@mia/ui/components/input";
 import { Textarea } from "@mia/ui/components/textarea";
 import { Switch } from "@mia/ui/components/switch";
@@ -35,6 +36,7 @@ import { useDebounce } from "@/hooks/useDebounce";
 import {
   pickName,
   useAdminProjects,
+  useBulkReviewProjects,
   useProjectCounts,
   useReferenceList,
   useRefreshProject,
@@ -44,7 +46,13 @@ import {
   type ProjectStatus,
 } from "@/lib/hooks";
 
-const PAGE_SIZE = 20;
+/**
+ * Rows per page. Bulk review only ever acts on rows the admin has on screen,
+ * so the page size is also the batch size — 100 (the admin endpoint's cap)
+ * turns a 1,000-project backlog into ten passes instead of fifty.
+ */
+const PAGE_SIZES = [20, 50, 100] as const;
+const DEFAULT_PAGE_SIZE = 20;
 
 type StatusTab = ProjectStatus | "all";
 
@@ -110,6 +118,9 @@ const ProjectsPage = () => {
   const [tab, setTab] = useState<StatusTab>("pending");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [bulkTarget, setBulkTarget] = useState<"approved" | "rejected" | null>(null);
   const [approveTarget, setApproveTarget] = useState<ProjectRow | null>(null);
   const [rejectTarget, setRejectTarget] = useState<ProjectRow | null>(null);
   const [editTarget, setEditTarget] = useState<ProjectRow | null>(null);
@@ -121,12 +132,33 @@ const ProjectsPage = () => {
     status: tab === "all" ? "" : tab,
     q: debouncedSearch,
     page,
-    limit: PAGE_SIZE,
+    limit: pageSize,
   });
   const counts = useProjectCounts();
   const review = useReviewProject();
+  const bulkReview = useBulkReviewProjects();
   const updateProject = useUpdateProject();
   const refresh = useRefreshProject();
+
+  const rows = useMemo(() => data?.items ?? [], [data]);
+
+  // Selection is per-view. Changing tab, search, page or page size swaps the
+  // rows underneath, and carrying ids across would mean approving projects that
+  // are no longer on screen — exactly what bulk review must not do.
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [tab, debouncedSearch, page, pageSize]);
+
+  const toggleRow = (id: number) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  const allOnPageSelected = rows.length > 0 && rows.every((r) => selectedIds.has(r.id));
+  const toggleAllOnPage = () =>
+    setSelectedIds(allOnPageSelected ? new Set() : new Set(rows.map((r) => r.id)));
 
   // Category id → Arabic display name (fallback chain handled by pickName).
   const categoriesQuery = useReferenceList("categories");
@@ -175,11 +207,11 @@ const ProjectsPage = () => {
   const pagination = useMemo(
     () => ({
       page: data?.pagination.page ?? page,
-      limit: PAGE_SIZE,
+      limit: pageSize,
       total_count: total,
       total_pages: data?.pagination.total_pages ?? 1,
     }),
-    [data, page, total],
+    [data, page, pageSize, total],
   );
 
   const onApprove = async () => {
@@ -203,6 +235,31 @@ const ProjectsPage = () => {
       });
       toastManager.add({ title: "تم رفض المشروع", type: "success" });
       setRejectTarget(null);
+    } catch {
+      toastManager.add({ title: "فشلت العملية", type: "error" });
+    }
+  };
+
+  const onBulkReview = async () => {
+    if (!bulkTarget || selectedIds.size === 0) return;
+    const ids = [...selectedIds];
+    try {
+      const { updated } = await bulkReview.mutateAsync({ ids, status: bulkTarget });
+      toastManager.add({
+        title:
+          bulkTarget === "approved"
+            ? `تم قبول ${updated.toLocaleString("ar-DZ")} مشروع`
+            : `تم رفض ${updated.toLocaleString("ar-DZ")} مشروع`,
+        // A short count means rows changed underneath us; say so rather than
+        // reporting a clean success the admin can't reconcile with the table.
+        description:
+          updated < ids.length
+            ? `${(ids.length - updated).toLocaleString("ar-DZ")} لم تعد موجودة وتم تجاهلها`
+            : undefined,
+        type: "success",
+      });
+      setSelectedIds(new Set());
+      setBulkTarget(null);
     } catch {
       toastManager.add({ title: "فشلت العملية", type: "error" });
     }
@@ -241,6 +298,24 @@ const ProjectsPage = () => {
   };
 
   const columns: ColumnDef<ProjectRow, unknown>[] = [
+    {
+      id: "select",
+      header: () => (
+        <Checkbox
+          checked={allOnPageSelected}
+          onCheckedChange={toggleAllOnPage}
+          disabled={rows.length === 0}
+          aria-label="تحديد كل المشاريع في هذه الصفحة"
+        />
+      ),
+      cell: ({ row }) => (
+        <Checkbox
+          checked={selectedIds.has(row.original.id)}
+          onCheckedChange={() => toggleRow(row.original.id)}
+          aria-label={`تحديد ${row.original.name}`}
+        />
+      ),
+    },
     {
       header: "المشروع",
       accessorKey: "name",
@@ -399,14 +474,68 @@ const ProjectsPage = () => {
           }}
           placeholder="بحث بالمستودع أو الاسم أو المالك..."
           actions={
-            <span className="text-sm text-neutral-500">{total.toLocaleString("ar-DZ")} مشروع</span>
+            <div className="flex items-center gap-3">
+              <Select
+                value={String(pageSize)}
+                onValueChange={(value) => {
+                  setPageSize(Number(value));
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="h-9 w-28" aria-label="عدد الصفوف في الصفحة">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PAGE_SIZES.map((size) => (
+                    <SelectItem key={size} value={String(size)}>
+                      {size} صف
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <span className="text-sm text-neutral-500">{total.toLocaleString("ar-DZ")} مشروع</span>
+            </div>
           }
         />
       )}
 
+      {selectedIds.size > 0 && (
+        <div className="rounded-card drop-shadow-default flex flex-wrap items-center justify-between gap-3 border !border-neutral-200 bg-white px-4 py-3">
+          <span className="text-sm font-medium text-neutral-700">
+            {selectedIds.size.toLocaleString("ar-DZ")} مشروع محدد
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="light-solid"
+              size="sm"
+              onClick={() => setSelectedIds(new Set())}
+              disabled={bulkReview.isPending}
+            >
+              إلغاء التحديد
+            </Button>
+            <Button
+              variant="error-outline"
+              size="sm"
+              onClick={() => setBulkTarget("rejected")}
+              disabled={bulkReview.isPending}
+            >
+              رفض المحدد
+            </Button>
+            <Button
+              variant="success-solid"
+              size="sm"
+              onClick={() => setBulkTarget("approved")}
+              disabled={bulkReview.isPending}
+            >
+              قبول المحدد
+            </Button>
+          </div>
+        </div>
+      )}
+
       <DataTable
         columns={columns}
-        data={data?.items ?? []}
+        data={rows}
         isLoading={isLoading}
         pagination={pagination}
         onPageChange={setPage}
@@ -414,6 +543,41 @@ const ProjectsPage = () => {
       />
 
       {/* Approve — confirm dialog */}
+      <Dialog
+        open={bulkTarget !== null}
+        onOpenChange={(open: boolean) => !open && !bulkReview.isPending && setBulkTarget(null)}
+      >
+        <DialogPopup dir="rtl" className="sm:max-w-md">
+          <DialogHeader dir="rtl">
+            <DialogTitle>
+              {bulkTarget === "approved" ? "قبول المشاريع المحددة" : "رفض المشاريع المحددة"}
+            </DialogTitle>
+            <DialogDescription>
+              {bulkTarget === "approved"
+                ? `سيظهر ${selectedIds.size.toLocaleString("ar-DZ")} مشروع في الدليل العام بعد القبول.`
+                : `سيتم رفض ${selectedIds.size.toLocaleString("ar-DZ")} مشروع ولن تظهر في الدليل.`}
+            </DialogDescription>
+          </DialogHeader>
+          <div dir="rtl" className="flex justify-end gap-2">
+            <DialogClose className={cn(buttonVariants({ variant: "light-solid", size: "sm" }))}>
+              إلغاء
+            </DialogClose>
+            <Button
+              size="sm"
+              variant={bulkTarget === "approved" ? "success-solid" : "error-solid"}
+              disabled={bulkReview.isPending}
+              onClick={() => void onBulkReview()}
+            >
+              {bulkReview.isPending
+                ? "جاري التنفيذ..."
+                : bulkTarget === "approved"
+                  ? "قبول"
+                  : "رفض"}
+            </Button>
+          </div>
+        </DialogPopup>
+      </Dialog>
+
       <Dialog open={approveTarget !== null} onOpenChange={(open: boolean) => !open && setApproveTarget(null)}>
         <DialogPopup dir="rtl" className="sm:max-w-md">
           <DialogHeader dir="rtl">

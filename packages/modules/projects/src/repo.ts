@@ -1,5 +1,6 @@
-import { and, asc, count, desc, eq, like, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
 import { schema, type DbCore } from "@mia/db-core";
+import { chunkedIn } from "@mia/core";
 import type {
   ListAdminProjectsQuery,
   ListProjectsQuery,
@@ -230,5 +231,29 @@ export class ProjectsRepo {
       .where(eq(p().id, id))
       .returning();
     return row;
+  }
+
+  /**
+   * Apply the same field set to many rows, returning the ids actually written.
+   *
+   * Batched at 80 ids rather than the 90 default: the SET clause contributes
+   * its own bound params (status, reviewNotes, approvedAt, updatedAt) on top of
+   * the ids, and 90 + 4 would sit uncomfortably close to D1's 100-param ceiling.
+   *
+   * Ids that don't exist simply don't come back, so the caller can report the
+   * real write count instead of assuming every requested id matched.
+   */
+  async bulkUpdate(ids: readonly number[], fields: Partial<NewProjectRow>): Promise<number[]> {
+    const rows = await chunkedIn(
+      ids,
+      (idsChunk) =>
+        this.db
+          .update(p())
+          .set({ ...fields, updatedAt: new Date() })
+          .where(inArray(p().id, idsChunk))
+          .returning({ id: p().id }),
+      80,
+    );
+    return rows.map((r) => r.id);
   }
 }

@@ -9,6 +9,7 @@ import type {
   ProjectOwnerFacet,
   ProjectTopicFacet,
   PublicProject,
+  BulkReviewProjects,
   ReviewProject,
   SitemapEntry,
   SubmitProject,
@@ -230,6 +231,26 @@ export class ProjectsService {
     if (!row) throw AppError.notFound("Project not found");
     await this.invalidate();
     return row;
+  }
+
+  /**
+   * Review many projects at once — the only practical way to clear a discovery
+   * backlog, where thousands of rows land as `pending` and one-at-a-time review
+   * is the bottleneck.
+   *
+   * Takes explicit ids, never a filter: the admin has to have seen the rows in
+   * the table before approving them, which is what keeps "human review before
+   * listing" true. The cache is invalidated ONCE for the whole batch rather
+   * than per row.
+   */
+  async bulkReview(input: BulkReviewProjects): Promise<{ updated: number }> {
+    const updatedIds = await this.repo.bulkUpdate(input.ids, {
+      status: input.status,
+      reviewNotes: input.reviewNotes ?? null,
+      ...(input.status === "approved" ? { approvedAt: new Date() } : {}),
+    });
+    if (updatedIds.length > 0) await this.invalidate();
+    return { updated: updatedIds.length };
   }
 
   /** Re-sync GitHub metadata into the row (manual admin action). */

@@ -60,6 +60,23 @@ export const reviewProjectSchema = z.object({
 });
 export type ReviewProject = z.infer<typeof reviewProjectSchema>;
 
+/**
+ * Upper bound on one bulk-review call. Clearing a discovery backlog means
+ * approving hundreds of rows, and one-at-a-time review does not scale to that.
+ * The cap keeps a single request's work bounded (the repo still chunks under
+ * D1's 100-param statement limit) and makes an accidental "approve everything"
+ * a bounded mistake rather than an unbounded one.
+ */
+export const BULK_REVIEW_MAX_IDS = 500;
+
+export const bulkReviewProjectsSchema = z.object({
+  /** Explicit ids only — never a filter. The admin must have seen these rows. */
+  ids: z.array(z.number().int().positive()).min(1).max(BULK_REVIEW_MAX_IDS),
+  status: z.enum(["approved", "rejected"]),
+  reviewNotes: z.string().trim().max(500).optional(),
+});
+export type BulkReviewProjects = z.infer<typeof bulkReviewProjectsSchema>;
+
 export const updateProjectSchema = z
   .object({
     name: z.string().trim().min(1).max(120),

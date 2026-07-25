@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { AppError } from "@mia/core";
 import {
+  bulkReviewProjectsSchema,
   listAdminProjectsQuerySchema,
   reviewProjectSchema,
   updateProjectSchema,
@@ -45,6 +46,14 @@ export function createProjectsAdminRouter({ getService }: ProjectsAdminDeps) {
   });
 
   router.get("/counts", async (c) => c.json({ data: await getService(c).counts() }));
+
+  // Literal route, declared before the /:id family so it can never be captured
+  // as an id. Returns the number of rows actually written, which is <= ids.length
+  // when an id has since been deleted.
+  router.post("/bulk-review", async (c) => {
+    const input = await parseBody(c, bulkReviewProjectsSchema);
+    return c.json({ data: await getService(c).bulkReview(input) });
+  });
 
   router.patch("/:id", async (c) => {
     const input = await parseBody(c, updateProjectSchema);

@@ -24,5 +24,6 @@ preview-out/
 # SELECT would carry submitter_email / review_notes into this PUBLIC repo, so
 # ignore the whole directory's JSON rather than naming files one at a time.
 tools/discover/*.json
+tools/discover/*.log
 !tools/discover/package.json
 !tools/discover/fixtures/*.json

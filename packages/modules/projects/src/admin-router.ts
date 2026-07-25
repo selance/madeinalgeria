@@ -66,6 +66,21 @@ export function createProjectsAdminRouter({ getService }: ProjectsAdminDeps) {
     return c.json({ data: { count } });
   });
 
+  /**
+   * Force a cache-version bump.
+   *
+   * Every write that goes THROUGH the service invalidates automatically, but
+   * the discovery seed is applied with `wrangler d1 execute`, straight to D1.
+   * That path can't bump the version, so the KV cache keeps serving payloads
+   * serialized before the new columns existed — which is exactly how a freshly
+   * seeded readme_excerpt stayed invisible on the live site. Call this after
+   * any out-of-band SQL.
+   */
+  router.post("/cache/invalidate", async (c) => {
+    await getService(c).invalidate();
+    return c.json({ data: { invalidated: true } });
+  });
+
   router.post("/bulk-review-by-stars", async (c) => {
     const input = await parseBody(c, bulkReviewByStarsSchema);
     return c.json({ data: await getService(c).bulkReviewByStars(input) });

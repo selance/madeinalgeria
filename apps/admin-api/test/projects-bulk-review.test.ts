@@ -203,6 +203,20 @@ describe("POST /v1/projects/bulk-review", () => {
     expect(res.status).toBe(400);
   });
 
+  it("exposes cache invalidation for out-of-band SQL seeds", async () => {
+    // The discovery seed writes straight to D1 and cannot bump the cache
+    // version, which is how freshly seeded columns stayed invisible in prod.
+    const token = await adminToken();
+    const res = await app.request("/v1/projects/cache/invalidate", postAs(token, {}), env);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: { invalidated: boolean } }).data.invalidated).toBe(true);
+  });
+
+  it("401s cache invalidation for an anonymous caller", async () => {
+    const res = await app.request("/v1/projects/cache/invalidate", postAs("", {}), env);
+    expect(res.status).toBe(401);
+  });
+
   it("is not shadowed by the /:id param route", async () => {
     // `bulk-review` must resolve as a literal path, not as id="bulk-review".
     const token = await adminToken();

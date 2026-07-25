@@ -49,6 +49,40 @@ pnpm --filter @mia/api seed:projects:production   # remote production
 
 Verify locally, review on staging, then apply to production.
 
+### Bust the cache afterwards
+
+**The seed writes straight to D1, so it cannot bump the projects KV cache
+version.** Until that version changes, the API keeps serving payloads it
+serialized earlier — a freshly seeded `readme_excerpt` stays invisible on the
+live site even though the column is populated. After every seed:
+
+```sh
+curl -X POST https://admin-api.madeinalgeria.dev/v1/projects/cache/invalidate \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+KV is eventually consistent, so give it up to a minute to reach every edge.
+
+## READMEs
+
+`--readmes` fetches each repo's README and stores the first 1200 characters as
+plain text (`readme_excerpt`). This is the body copy of a project's detail page:
+without it a page has only the GitHub description, which averages ~94
+characters and is far too thin to rank on.
+
+```sh
+node discover.mjs --from-json raw.json --existing existing.json --readmes --readme-limit 1500
+```
+
+It costs one extra core request per repo, hence opt-in and capped. `--readme-limit`
+applies to the star-sorted list, so 1500 covers the approved corpus and skips the
+long tail. Expect ~93% of repos to yield usable text; the rest are badge-only or
+empty READMEs, which are skipped deliberately.
+
+A run WITHOUT `--readmes` emits `NULL` for the column, and the upsert uses
+`COALESCE(excluded.readme_excerpt, readme_excerpt)` so it can never wipe
+excerpts a previous run fetched.
+
 ## Keeping slugs stable across re-runs
 
 Slugs are set once at insert and never updated, so re-applying the SQL cannot

@@ -11,6 +11,7 @@
     "test": "vitest run",
     "preview": "email dev --dir emails --port 3010",
     "export:html": "tsx scripts/export-html.ts",
+    "send:test": "tsx scripts/send-test.ts",
     "build:gallery": "tsx scripts/build-gallery.ts"
   },
   "devDependencies": {

@@ -76,6 +76,10 @@ export const ui = {
         "Made in Algeria is open source. Star the repo, open an issue, or send a pull request. Help build the home of Algerian open source.",
       starCta: "Star on GitHub",
       contributorsWord: "contributors",
+      orbitTitle: "The developers behind them",
+      orbitBody: "Ranked by the total stars across their listed projects. Hover or focus any avatar for the exact count.",
+      orbitCaption: "Sized by rank, centre outward.",
+      orbitAll: "See all developers",
     },
     projects: {
       title: "Projects",
@@ -335,6 +339,10 @@ export const ui = {
         "«صُنع في الجزائر» مفتوح المصدر. ضع نجمة على المستودع، أو افتح مشكلة، أو أرسل مساهمة. ساعدنا في بناء بيت المصادر المفتوحة الجزائرية.",
       starCta: "ضع نجمة على GitHub",
       contributorsWord: "مساهمون",
+      orbitTitle: "المطوّرون خلفها",
+      orbitBody: "مرتّبون حسب مجموع النجوم عبر مشاريعهم المُدرجة. مرّر المؤشر فوق أي صورة لرؤية العدد بالضبط.",
+      orbitCaption: "الحجم حسب الترتيب، من المركز إلى الخارج.",
+      orbitAll: "عرض كل المطوّرين",
     },
     projects: {
       title: "المشاريع",

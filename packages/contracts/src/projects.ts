@@ -151,6 +151,14 @@ export interface ProjectOwnerStats {
   languages: ProjectLanguageFacet[];
 }
 
+/** A developer ranked by the total stars across their listed projects. */
+export interface ProjectTopOwner {
+  login: string;
+  avatarUrl: string | null;
+  totalStars: number;
+  projectCount: number;
+}
+
 /** One approved GitHub owner and how many of their projects are listed. */
 export interface ProjectOwnerFacet {
   login: string;

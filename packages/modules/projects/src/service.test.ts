@@ -105,6 +105,7 @@ function repoStub(overrides: Partial<RepoStub> = {}): RepoStub {
     update: vi.fn(async () => undefined),
     bulkUpdate: vi.fn(async (ids: readonly number[]) => [...ids]),
     listRelated: vi.fn(async () => []),
+    topOwnersByStars: vi.fn(async () => []),
     ownerStats: vi.fn(async () => ({
       projectCount: 0,
       totalStars: 0,

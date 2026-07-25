@@ -158,6 +158,31 @@ export class ProjectsRepo {
       .all();
   }
 
+  /**
+   * Top owners by total stars across their approved projects.
+   *
+   * `ownerFacets` ranks by project count, which rewards volume; this ranks by
+   * the reach those projects actually have, which is what the homepage wall
+   * is about. Grouped on the (status, owner_login) composite index.
+   */
+  async topOwnersByStars(limit: number): Promise<
+    { login: string; avatarUrl: string | null; totalStars: number; projectCount: number }[]
+  > {
+    return this.db
+      .select({
+        login: p().ownerLogin,
+        avatarUrl: sql<string | null>`max(${p().ownerAvatarUrl})`,
+        totalStars: sql<number>`COALESCE(SUM(${p().stars}), 0)`,
+        projectCount: count(),
+      })
+      .from(p())
+      .where(eq(p().status, "approved"))
+      .groupBy(p().ownerLogin)
+      .orderBy(desc(sql`COALESCE(SUM(${p().stars}), 0)`), asc(p().ownerLogin))
+      .limit(limit)
+      .all();
+  }
+
   /** All approved rows' topics arrays — the service tallies them into facets. */
   async listApprovedTopics(): Promise<string[][]> {
     const rows = await this.db

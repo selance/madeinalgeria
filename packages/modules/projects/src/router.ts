@@ -44,6 +44,11 @@ export function createProjectsRouter({ getService }: ProjectsRouterDeps) {
     c.json({ data: await getService(c).ownerStats(c.req.param("login")) }),
   );
 
+  router.get("/facets/top-owners", async (c) => {
+    const limit = Math.min(60, Math.max(1, Number(c.req.query("limit")) || 40));
+    return c.json({ data: await getService(c).topOwners(limit) });
+  });
+
   router.get("/facets/owners", async (c) =>
     c.json({ data: { owners: await getService(c).ownerFacets() } }),
   );

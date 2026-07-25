@@ -2,12 +2,18 @@
 import Base from "../../layouts/Base.astro";
 import ProjectCard, { compactCount } from "../react/ProjectCard";
 import BrowseBy from "../BrowseBy.astro";
+import DeveloperOrbit from "../DeveloperOrbit.astro";
 import { GITHUB_CONTRIBUTORS_API, GITHUB_URL } from "../../lib/site";
 import { apiGet } from "../../lib/api";
 import { organizationJsonLd, websiteJsonLd } from "../../lib/jsonld";
 import { localizePath, ui, type Locale } from "../../lib/i18n";
 import { buttonVariants, cn } from "@mia/ui";
-import type { OffsetPagination, ProjectLanguageFacet, PublicProject } from "@mia/contracts";
+import type {
+  OffsetPagination,
+  ProjectLanguageFacet,
+  ProjectTopOwner,
+  PublicProject,
+} from "@mia/contracts";
 import RatingStarIcon from "@mia/ui/icons/RatingStarIcon";
 import GithubIcon from "@mia/ui/icons/GithubIcon";
 
@@ -71,6 +77,13 @@ const contributors = await (async (): Promise<Contributor[]> => {
     return [];
   }
 })();
+
+// Top developers by total stars — the orbit wall. Cached upstream in KV, and
+// tolerant of failure like the contributors fetch above: the section still
+// renders its heading and CTA without it.
+const topOwners =
+  (await apiGet<ProjectTopOwner[]>(Astro.locals.runtime?.env, "/v1/projects/facets/top-owners?limit=40"))
+    .data ?? [];
 
 // The hero's floating stack: three showcase projects as static mini-cards —
 // featured when available, top-starred otherwise, so the desktop hero's side
@@ -279,6 +292,16 @@ const stats = [
         </span>
         <h2 class="mb-3 text-2xl font-bold text-white md:text-3xl">{t.home.contribTitle}</h2>
         <p class="mx-auto mb-8 max-w-xl text-neutral-300">{t.home.contribBody}</p>
+
+        {
+          topOwners.length > 0 && (
+            <div class="mb-2">
+              <h3 class="mb-2 text-lg font-bold text-white">{t.home.orbitTitle}</h3>
+              <p class="mx-auto mb-6 max-w-lg text-sm text-neutral-400">{t.home.orbitBody}</p>
+            </div>
+          )
+        }
+        <DeveloperOrbit locale={locale} owners={topOwners} />
 
         {
           contributors.length > 0 && (

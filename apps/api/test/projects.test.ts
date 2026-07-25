@@ -166,6 +166,41 @@ describe("discovery surface (sitemap / feed / owner / topic facets)", () => {
     expect(typeof data[0]?.lastmod).toBe("string");
   });
 
+  it("ranks top owners by SUMMED stars, not project count", async () => {
+    // The homepage orbit sizes by this ranking, and it must not degenerate into
+    // "who published most": one 900-star repo outranks three 100-star ones.
+    await seedProject({ slug: "big", repoFullName: "solo/big", stars: 900 });
+    await seedProject({ slug: "p1", repoFullName: "prolific/p1", stars: 100 });
+    await seedProject({ slug: "p2", repoFullName: "prolific/p2", stars: 100 });
+    await seedProject({ slug: "p3", repoFullName: "prolific/p3", stars: 100 });
+    // Non-approved rows contribute nothing to the total.
+    await seedProject({ slug: "hidden", repoFullName: "solo/hidden", stars: 5000, status: "pending" });
+
+    const res = await app.request("/v1/projects/facets/top-owners?limit=10", {}, env);
+    expect(res.status).toBe(200);
+    const { data } = (await res.json()) as {
+      data: { login: string; totalStars: number; projectCount: number }[];
+    };
+
+    const solo = data.find((o) => o.login === "solo");
+    const prolific = data.find((o) => o.login === "prolific");
+    expect(solo?.totalStars).toBe(900);
+    expect(solo?.projectCount).toBe(1);
+    expect(prolific?.totalStars).toBe(300);
+    expect(prolific?.projectCount).toBe(3);
+    expect(data.findIndex((o) => o.login === "solo")).toBeLessThan(
+      data.findIndex((o) => o.login === "prolific"),
+    );
+  });
+
+  it("caps the top-owners limit so the orbit can't request the whole table", async () => {
+    await seedProject({ slug: "x", repoFullName: "a/x" });
+    const res = await app.request("/v1/projects/facets/top-owners?limit=9999", {}, env);
+    expect(res.status).toBe(200);
+    const { data } = (await res.json()) as { data: unknown[] };
+    expect(data.length).toBeLessThanOrEqual(60);
+  });
+
   it("returns the newest-approved feed, bounded by limit", async () => {
     await seedProject({ slug: "older", repoFullName: "a/older", approvedDaysAgo: 10 });
     await seedProject({ slug: "newer", repoFullName: "a/newer", approvedDaysAgo: 1 });

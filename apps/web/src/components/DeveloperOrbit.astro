@@ -1,0 +1,175 @@
+---
+import type { ProjectTopOwner } from "@mia/contracts";
+import { localizePath, ui, type Locale } from "../lib/i18n";
+
+/**
+ * The developer wall: the directory's most-starred developers arranged as an
+ * orbit, biggest at the centre and rank falling outward.
+ *
+ * Size encodes RANK BAND, not stars directly. Total stars across the top 40
+ * span 33x (13,170 down to 401), so a diameter-proportional bubble would make
+ * the first avatar 33 times wider than the last, and even an area-proportional
+ * one still swings ~6x and packs badly into rings. Banding by rank keeps the
+ * ring geometry clean and honest; the exact figure is on the label, and
+ * /developers is the full ranked list.
+ *
+ * Every avatar is a real <a> to a developer hub, so this is also 40 crawlable
+ * internal links from the home page, server-rendered with no island.
+ */
+
+interface Props {
+  locale: Locale;
+  owners: ProjectTopOwner[];
+}
+
+const { locale, owners } = Astro.props;
+const t = ui[locale];
+
+/**
+ * Ring geometry, in percentages of the square container.
+ *
+ * `size` is a diameter; `radius` is the distance from centre to an avatar's
+ * centre. Each ring's radius clears the previous ring's edge, so nothing
+ * overlaps: e.g. ring 1 sits at 16% with the 16%-wide centre avatar reaching
+ * only 8%, plus its own 5.75% half-width = 13.75% < 16%.
+ *
+ * `offset` rotates each ring so avatars don't line up into spokes.
+ */
+const RINGS = [
+  { count: 1, size: 16, radius: 0, offset: 0 },
+  { count: 6, size: 11.5, radius: 16.5, offset: -90 },
+  { count: 12, size: 9, radius: 29, offset: -75 },
+  { count: 21, size: 7, radius: 42, offset: -83 },
+] as const;
+
+interface Placed extends ProjectTopOwner {
+  rank: number;
+  ring: number;
+  size: number;
+  /** Percent from the container's left/top edge, to the avatar's centre. */
+  left: number;
+  top: number;
+}
+
+const placed: Placed[] = [];
+let index = 0;
+for (const [ringIndex, ring] of RINGS.entries()) {
+  for (let i = 0; i < ring.count && index < owners.length; i++, index++) {
+    const owner = owners[index]!;
+    const angle = ((ring.offset + (360 / ring.count) * i) * Math.PI) / 180;
+    placed.push({
+      ...owner,
+      rank: index + 1,
+      ring: ringIndex,
+      size: ring.size,
+      left: 50 + Math.cos(angle) * ring.radius,
+      top: 50 + Math.sin(angle) * ring.radius,
+    });
+  }
+}
+
+const numLocale = locale === "ar" ? "ar-DZ" : "en";
+const centre = placed[0];
+---
+
+{
+  placed.length > 0 && (
+    <div class="mb-10">
+      <div class="dev-orbit relative mx-auto aspect-square w-full max-w-[34rem]">
+        {/* Recessive guide rings. Hairlines one shade off the surface, never
+            competing with the avatars they organize. */}
+        {[33, 58, 84].map((d) => (
+          <div
+            aria-hidden
+            class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/10"
+            style={`width:${d}%;height:${d}%`}
+          />
+        ))}
+        {/* Soft focus behind the centre, so rank 1 reads as the anchor. */}
+        <div
+          aria-hidden
+          class="bg-primary-500/20 absolute left-1/2 top-1/2 size-[22%] -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl"
+        />
+
+        {placed.map((owner) => (
+          <a
+            href={localizePath(`/developers/${encodeURIComponent(owner.login)}`, locale)}
+            data-ring={owner.ring}
+            title={`${owner.login} — ${owner.totalStars.toLocaleString(numLocale)} ★`}
+            class="dev-orbit__item group absolute -translate-x-1/2 -translate-y-1/2 focus:outline-none"
+            style={`left:${owner.left}%;top:${owner.top}%;width:${owner.size}%;--delay:${(owner.rank % 7) * 0.45}s`}
+          >
+            <img
+              src={owner.avatarUrl ?? ""}
+              alt={owner.login}
+              loading={owner.ring < 2 ? "eager" : "lazy"}
+              decoding="async"
+              class="aspect-square w-full rounded-full border-2 !border-neutral-800 bg-neutral-800 object-cover transition duration-300 group-hover:!border-primary-400 group-hover:scale-110 group-focus-visible:!border-primary-400 group-focus-visible:scale-110"
+            />
+            {/* Label on hover AND focus — keyboard parity, and the exact figure
+                the size deliberately doesn't encode. */}
+            <span
+              class="pointer-events-none absolute left-1/2 top-full z-20 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-neutral-900 px-2 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+            >
+              <span dir="ltr">{owner.login}</span>
+              <span class="text-primary-300 ms-1.5" dir="ltr">
+                ★ {owner.totalStars.toLocaleString(numLocale)}
+              </span>
+            </span>
+          </a>
+        ))}
+      </div>
+
+      {/* The centre developer is direct-labelled: the one value worth stating
+          without interaction. Everyone else is on hover/focus and in the list. */}
+      {centre && (
+        <p class="mt-4 text-center text-sm text-neutral-400">
+          {t.home.orbitCaption}{" "}
+          <a
+            href={localizePath("/developers", locale)}
+            class="text-primary-300 font-semibold hover:text-white"
+          >
+            {t.home.orbitAll}
+          </a>
+        </p>
+      )}
+    </div>
+  )
+}
+
+<style>
+  /* A slow, staggered drift so the wall feels alive rather than animated. */
+  .dev-orbit__item {
+    animation: dev-orbit-float 7s ease-in-out infinite;
+    animation-delay: var(--delay, 0s);
+  }
+  @keyframes dev-orbit-float {
+    0%,
+    100% {
+      transform: translate(-50%, -50%);
+    }
+    50% {
+      transform: translate(-50%, calc(-50% - 5px));
+    }
+  }
+  /* Hover/focus must beat the drift, or the avatar snaps back mid-animation. */
+  .dev-orbit__item:hover,
+  .dev-orbit__item:focus-visible {
+    animation-play-state: paused;
+    z-index: 10;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dev-orbit__item {
+      animation: none;
+    }
+  }
+  /* 40 avatars in a ~340px circle is too dense to read, and below roughly a
+     360px viewport the outer ring also drops under the 24px hit-target floor.
+     Drop the ring on small screens rather than shrink it into unreadable dots;
+     the inner 19 still carry the point. */
+  @media (max-width: 480px) {
+    .dev-orbit__item[data-ring="3"] {
+      display: none;
+    }
+  }
+</style>

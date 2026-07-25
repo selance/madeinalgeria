@@ -8,6 +8,7 @@ import type {
   ProjectLanguageFacet,
   ProjectOwnerFacet,
   ProjectOwnerStats,
+  ProjectTopOwner,
   ProjectTopicFacet,
   PublicProject,
   BulkReviewByStars,
@@ -160,6 +161,11 @@ export class ProjectsService {
     });
     if (!project) throw AppError.notFound("Project not found");
     return project;
+  }
+
+  /** Developers ranked by total stars — the homepage wall. */
+  topOwners(limit: number): Promise<ProjectTopOwner[]> {
+    return this.cached(`top-owners:${limit}`, () => this.repo.topOwnersByStars(limit));
   }
 
   /** Aggregate stats for a developer hub, so the page has content of its own. */

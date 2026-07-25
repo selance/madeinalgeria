@@ -59,7 +59,9 @@
         "WEB_BASE_URL": "https://staging.madeinalgeria.dev",
         // Never "no-reply". Dedicated auth subdomain (verified in Resend).
         "AUTH_EMAIL_FROM": "Made in Algeria <hello@auth.madeinalgeria.dev>",
-        "NOTIFY_EMAIL_FROM": "Made in Algeria <moncef@selance.com>"
+        // Bulk + product mail. A dedicated sending SUBDOMAIN so newsletter spam
+        // complaints never touch auth mail or a business domain's reputation.
+        "NOTIFY_EMAIL_FROM": "صُنع في الجزائر | Made in Algeria <notify@mail.madeinalgeria.dev>"
       },
       "d1_databases": [
         {
@@ -110,7 +112,9 @@
         "COOKIE_DOMAIN": "madeinalgeria.dev",
         // Never "no-reply". Dedicated auth subdomain (verified in Resend).
         "AUTH_EMAIL_FROM": "Made in Algeria <hello@auth.madeinalgeria.dev>",
-        "NOTIFY_EMAIL_FROM": "Made in Algeria <moncef@selance.com>"
+        // Bulk + product mail. A dedicated sending SUBDOMAIN so newsletter spam
+        // complaints never touch auth mail or a business domain's reputation.
+        "NOTIFY_EMAIL_FROM": "صُنع في الجزائر | Made in Algeria <notify@mail.madeinalgeria.dev>"
       },
       "d1_databases": [
         {

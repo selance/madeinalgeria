@@ -3,18 +3,28 @@ import type { GitHubClient, GitHubRepoData } from "@mia/contracts";
 import type { NewProjectRow, ProjectRow, ProjectsRepo } from "./repo";
 import { ProjectsService, repoFullNameFromUrl, toPublicProject, type ProjectsKV } from "./service";
 
-/** In-memory KV double — enough for the versioned-cache idiom. */
-function memoryKV(): ProjectsKV & { store: Map<string, string> } {
+/**
+ * In-memory KV double, enough for the versioned-cache idiom. `gets` records
+ * every key read, so tests can count KV operations and not just results.
+ */
+function memoryKV(): ProjectsKV & { store: Map<string, string>; gets: string[] } {
   const store = new Map<string, string>();
+  const gets: string[] = [];
   return {
     store,
+    gets,
     async get(key) {
+      gets.push(key);
       return store.get(key) ?? null;
     },
     async put(key, value) {
       store.set(key, value);
     },
   };
+}
+
+function versionGets(kv: { gets: string[] }): number {
+  return kv.gets.filter((key) => key === "projects:version").length;
 }
 
 function ghRepo(overrides: Partial<GitHubRepoData> = {}): GitHubRepoData {
@@ -386,5 +396,116 @@ describe("cached reads", () => {
     await expect(svc.detail("cool-lib")).rejects.toMatchObject({ status: 404 });
     await expect(svc.detail("cool-lib")).rejects.toMatchObject({ status: 404 });
     expect(repo.getBySlug).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("isolate memo", () => {
+  it("serves a repeated read without touching KV again", async () => {
+    const kv = memoryKV();
+    const svc = service(repoStub(), githubStub(null), kv);
+
+    await svc.featured();
+    const afterFirst = kv.gets.length;
+    await svc.featured();
+
+    expect(kv.gets.length).toBe(afterFirst);
+  });
+
+  it("reads the version key once for five concurrent reads", async () => {
+    const kv = memoryKV();
+    const svc = service(repoStub(), githubStub(null), kv);
+
+    await Promise.all([
+      svc.featured(),
+      svc.facets(),
+      svc.ownerFacets(),
+      svc.topicFacets(),
+      svc.sitemap(),
+    ]);
+
+    expect(versionGets(kv)).toBe(1);
+  });
+
+  it("uses the new version right after invalidate(), with no stale payload", async () => {
+    const kv = memoryKV();
+    const repo = repoStub({ listFeatured: vi.fn(async () => [row({ isFeatured: true })]) });
+    const svc = service(repo, githubStub(null), kv);
+
+    await svc.featured();
+    expect(kv.store.has("projects:v0:featured")).toBe(true);
+
+    await svc.invalidate();
+    kv.gets.length = 0;
+    await svc.featured();
+
+    // The writer's memo was patched in place, so no version read at all, and
+    // the payload came from the new version's key rather than the old memo.
+    expect(versionGets(kv)).toBe(0);
+    expect(kv.gets).toContain("projects:v1:featured");
+    expect(kv.store.has("projects:v1:featured")).toBe(true);
+    expect(repo.listFeatured).toHaveBeenCalledTimes(2);
+  });
+
+  it("re-reads the version key once the 30s memo window expires", async () => {
+    vi.useFakeTimers();
+    try {
+      const kv = memoryKV();
+      const svc = service(repoStub(), githubStub(null), kv);
+
+      await svc.featured();
+      expect(versionGets(kv)).toBe(1);
+
+      vi.setSystemTime(Date.now() + 29_000);
+      await svc.featured();
+      expect(versionGets(kv)).toBe(1);
+
+      vi.setSystemTime(Date.now() + 2_000);
+      await svc.featured();
+      expect(versionGets(kv)).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops the oldest-inserted entry once the memo is at its cap", async () => {
+    const kv = memoryKV();
+    const svc = service(repoStub(), githubStub(null), kv);
+
+    // `feed:{limit}` is one of the unbounded suffixes, so 201 distinct limits
+    // fill the memo and push it one past PAYLOAD_MEMO_MAX.
+    for (let limit = 1; limit <= 201; limit++) await svc.feed(limit);
+
+    kv.gets.length = 0;
+    await svc.feed(200);
+    expect(kv.gets).toEqual([]);
+    await svc.feed(1);
+    expect(kv.gets).toContain("projects:v0:feed:1");
+  });
+
+  it("keeps a refreshed key longer than an older untouched one", async () => {
+    vi.useFakeTimers();
+    try {
+      const kv = memoryKV();
+      const svc = service(repoStub(), githubStub(null), kv);
+
+      for (let limit = 1; limit <= 200; limit++) await svc.feed(limit);
+
+      // Past the payload window, so this read re-inserts instead of serving the
+      // memo, which moves feed:1 to the back of the eviction order.
+      vi.setSystemTime(Date.now() + 61_000);
+      await svc.feed(1);
+
+      // One more distinct key takes the map over the cap. The oldest entry is
+      // now feed:2, not the just-refreshed feed:1.
+      await svc.feed(201);
+
+      kv.gets.length = 0;
+      await svc.feed(1);
+      expect(kv.gets).not.toContain("projects:v0:feed:1");
+      await svc.feed(2);
+      expect(kv.gets).toContain("projects:v0:feed:2");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

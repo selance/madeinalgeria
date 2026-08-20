@@ -33,6 +33,46 @@ const FEATURED_LIMIT = 6;
 /** A repo pushed to within this window renders the "active" badge. */
 const ACTIVE_WINDOW_MS = 365 * 24 * 60 * 60 * 1000;
 
+/**
+ * How long an isolate may reuse the version key it already read.
+ *
+ * Every `cached()` call cost TWO KV reads, one for `projects:version` and one
+ * for the payload, and a single project page fires several of them, so the
+ * version key alone was a large share of all KV reads. It is a monotonic
+ * counter that only an admin write moves.
+ *
+ * 30s is safe by construction: KV is eventually consistent with a propagation
+ * window of up to ~60s, so a reader in another PoP could already be that far
+ * behind a bump. This memo is strictly smaller than the staleness the storage
+ * layer already permits, so it adds no new staleness class. The one isolate
+ * that MUST see its own bump right away is the writer, and `invalidate()`
+ * patches the memo in place.
+ */
+const VERSION_MEMO_MS = 30_000;
+
+/**
+ * Isolate-local memo on top of the KV payload cache.
+ *
+ * The version memo removes one of the two KV reads per `cached()` call; this
+ * removes the other for a repeated key, and a detail render asks for the same
+ * `detail:{slug}` payload more than once.
+ *
+ * The memo key carries the VERSION, so an admin write invalidates it for free:
+ * the version moves, the key no longer matches, and the next read goes to KV.
+ * That is why it may outlive the version memo, the only staleness it can add
+ * is the version memo's own window.
+ */
+const PAYLOAD_MEMO_MS = 60_000;
+
+/**
+ * Project cache suffixes are unbounded (`detail:{slug}`, `owner-stats:{login}`,
+ * `related:{slug}:{limit}`, `feed:{limit}`), unlike reference's fixed handful of
+ * entities, so the memo is a bounded window: at the cap the oldest-inserted
+ * entry is dropped. A Map iterates in insertion order, so the first key is that
+ * entry.
+ */
+const PAYLOAD_MEMO_MAX = 200;
+
 export interface ProjectsKV {
   get(key: string): Promise<string | null>;
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
@@ -91,6 +131,16 @@ export function repoFullNameFromUrl(repoUrl: string): string {
 }
 
 export class ProjectsService {
+  /** Isolate-lifetime memo of the version key (see VERSION_MEMO_MS). */
+  private versionMemo: { value: number; at: number } | null = null;
+  /** In-flight version read, shared by every caller that arrives during it. */
+  private versionInflight: Promise<number> | null = null;
+  /** Bumped by `invalidate()`: a read that started before the bump must not
+   * overwrite the writer's memo when it lands. */
+  private versionEpoch = 0;
+  /** Version-keyed payload memo, capped at PAYLOAD_MEMO_MAX entries. */
+  private payloadMemo = new Map<string, { value: unknown; at: number }>();
+
   constructor(
     private repo: ProjectsRepo,
     private kv: ProjectsKV,
@@ -328,30 +378,71 @@ export class ProjectsService {
   /** Called by every admin write. Public exactly so admin-router can use it. */
   async invalidate(): Promise<void> {
     const version = await this.currentVersion();
-    await this.kv.put(VERSION_KEY, String(version + 1));
+    const next = version + 1;
+    await this.kv.put(VERSION_KEY, String(next));
+    // Keep this isolate exactly consistent with the write it just made,
+    // otherwise the memo would serve the pre-bump version for its whole window
+    // and the writer would read its own stale cache. Dropping the in-flight
+    // read matters for the same reason: awaiting it would hand the writer the
+    // value from before its own bump. Every payload memo entry is keyed on the
+    // old version, so clearing them costs nothing and keeps the map bounded.
+    this.versionEpoch += 1;
+    this.versionInflight = null;
+    this.versionMemo = { value: next, at: Date.now() };
+    this.payloadMemo.clear();
   }
 
   // ── Cache plumbing (reference-module idiom) ───────────────────────────
-  private async currentVersion(): Promise<number> {
-    const raw = await this.kv.get(VERSION_KEY);
-    const version = raw === null ? 0 : Number(raw);
-    return Number.isFinite(version) ? version : 0;
+  private currentVersion(): Promise<number> {
+    const now = Date.now();
+    if (this.versionMemo && now - this.versionMemo.at < VERSION_MEMO_MS) {
+      return Promise.resolve(this.versionMemo.value);
+    }
+    // Single flight: the memo is only written after the await, so N `cached()`
+    // calls started together (a Promise.all on one page) would each miss it and
+    // read the same counter. They share this promise instead.
+    this.versionInflight ??= this.loadVersion();
+    return this.versionInflight;
+  }
+
+  private async loadVersion(): Promise<number> {
+    const epoch = this.versionEpoch;
+    try {
+      const raw = await this.kv.get(VERSION_KEY);
+      const version = raw === null ? 0 : Number(raw);
+      const value = Number.isFinite(version) ? version : 0;
+      // A bump that landed while this read was in flight already wrote a newer
+      // memo, so leave it alone.
+      if (this.versionEpoch === epoch) this.versionMemo = { value, at: Date.now() };
+      return value;
+    } finally {
+      if (this.versionEpoch === epoch) this.versionInflight = null;
+    }
   }
 
   private async cached<T>(entity: string, load: () => Promise<T>): Promise<T> {
     let key: string | undefined;
+    let memoKey: string | undefined;
     try {
       const version = await this.currentVersion();
       key = `projects:v${version}:${entity}`;
+      memoKey = `v${version}:${entity}`;
+      const memo = this.payloadMemo.get(memoKey);
+      if (memo && Date.now() - memo.at < PAYLOAD_MEMO_MS) return memo.value as T;
       const hit = await this.kv.get(key);
-      if (hit !== null) return JSON.parse(hit) as T;
+      if (hit !== null) {
+        const parsed = JSON.parse(hit) as T;
+        this.remember(memoKey, parsed);
+        return parsed;
+      }
     } catch (error) {
       // Cache read problems must never take reads down — fall through to D1.
       console.error(`Projects cache read failed for ${entity}:`, error);
     }
 
     const fresh = await load();
-    if (key !== undefined) {
+    if (key !== undefined && memoKey !== undefined) {
+      this.remember(memoKey, fresh);
       try {
         await this.kv.put(key, JSON.stringify(fresh), { expirationTtl: CACHE_TTL_SECONDS });
       } catch (error) {
@@ -359,6 +450,18 @@ export class ProjectsService {
       }
     }
     return fresh;
+  }
+
+  /** Store a parsed payload, evicting the oldest-inserted entry at the cap. */
+  private remember(memoKey: string, value: unknown): void {
+    // Re-insert rather than overwrite: a Map keeps its original position on a
+    // plain `set`, so a hot key refreshed every minute would keep drifting to
+    // the front of the eviction order and be dropped by a burst of cold ones.
+    if (this.payloadMemo.delete(memoKey) === false && this.payloadMemo.size >= PAYLOAD_MEMO_MAX) {
+      const oldest = this.payloadMemo.keys().next().value;
+      if (oldest !== undefined) this.payloadMemo.delete(oldest);
+    }
+    this.payloadMemo.set(memoKey, { value, at: Date.now() });
   }
 }
 

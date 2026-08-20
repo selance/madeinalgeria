@@ -11,6 +11,7 @@ import {
   verificationEmail,
   type EmailSender,
 } from "@mia/email";
+import { memoizedSecondaryStorage } from "./secondary-storage";
 
 export interface CreateAuthOptions {
   db: D1Database;
@@ -68,15 +69,8 @@ export function createAuth(options: CreateAuthOptions) {
     basePath: options.basePath ?? "/v1/auth",
     trustedOrigins: options.trustedOrigins,
     // Session lookups hit KV first — the highest-leverage D1 optimization (plan §3).
-    secondaryStorage: {
-      get: (key) => options.kv.get(`auth:${key}`),
-      set: async (key, value, ttl) => {
-        await options.kv.put(`auth:${key}`, value, ttl ? { expirationTtl: Math.max(60, ttl) } : undefined);
-      },
-      delete: async (key) => {
-        await options.kv.delete(`auth:${key}`);
-      },
-    },
+    // The memo in front of KV removes the repeat reads within one isolate.
+    secondaryStorage: memoizedSecondaryStorage(options.kv),
     ...(options.google
       ? {
           socialProviders: {

@@ -1,12 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ReferenceService, type ReferenceKV } from "./service";
 import type { ReferenceRepo } from "./repo";
 
-function fakeKv(): ReferenceKV & { data: Map<string, string> } {
+/** Records every key read so tests can count KV operations, not just results. */
+function fakeKv(): ReferenceKV & { data: Map<string, string>; gets: string[] } {
   const data = new Map<string, string>();
+  const gets: string[] = [];
   return {
     data,
+    gets,
     async get(key) {
+      gets.push(key);
       return data.get(key) ?? null;
     },
     async put(key, value) {
@@ -15,11 +19,23 @@ function fakeKv(): ReferenceKV & { data: Map<string, string> } {
   };
 }
 
+function versionGets(kv: { gets: string[] }): number {
+  return kv.gets.filter((key) => key === "ref:version").length;
+}
+
 function fakeRepo(calls: { count: number }) {
   return {
     listLanguages: async () => {
       calls.count++;
       return [{ id: 1, code: "fr", name: "Français" }];
+    },
+    listCountries: async () => {
+      calls.count++;
+      return [{ id: 1, code: "DZ", name: "Algeria", names: {} }];
+    },
+    listCategories: async () => {
+      calls.count++;
+      return [{ id: 1, slug: "food", sortOrder: 0, isActive: true, names: {} }];
     },
     listStates: async () => {
       calls.count++;
@@ -82,5 +98,75 @@ describe("ReferenceService caching", () => {
     const langs = await service.listLanguages();
     expect(langs).toHaveLength(1);
     expect(calls.count).toBe(1);
+  });
+});
+
+describe("ReferenceService isolate memo", () => {
+  it("serves a repeated entity read without touching KV again", async () => {
+    const kv = fakeKv();
+    const service = new ReferenceService(fakeRepo({ count: 0 }), kv);
+
+    await service.listLanguages();
+    const afterFirst = kv.gets.length;
+    const second = await service.listLanguages();
+
+    expect(second).toHaveLength(1);
+    expect(kv.gets.length).toBe(afterFirst);
+  });
+
+  it("reads the version key once for five concurrent reads", async () => {
+    const kv = fakeKv();
+    const service = new ReferenceService(fakeRepo({ count: 0 }), kv);
+
+    await Promise.all([
+      service.listLanguages(),
+      service.listCountries(),
+      service.listStates(),
+      service.listCategories(),
+      service.listStates(1),
+    ]);
+
+    expect(versionGets(kv)).toBe(1);
+  });
+
+  it("uses the new version right after invalidate(), with no stale payload", async () => {
+    const calls = { count: 0 };
+    const kv = fakeKv();
+    const service = new ReferenceService(fakeRepo(calls), kv);
+
+    await service.listLanguages();
+    expect(kv.data.has("ref:v0:languages")).toBe(true);
+
+    await service.invalidate();
+    kv.gets.length = 0;
+    await service.listLanguages();
+
+    // The writer's memo was patched in place, so no version read at all, and
+    // the payload came from the new version's key rather than the old memo.
+    expect(versionGets(kv)).toBe(0);
+    expect(kv.gets).toContain("ref:v1:languages");
+    expect(kv.data.has("ref:v1:languages")).toBe(true);
+    expect(calls.count).toBe(2);
+  });
+
+  it("re-reads the version key once the 30s memo window expires", async () => {
+    vi.useFakeTimers();
+    try {
+      const kv = fakeKv();
+      const service = new ReferenceService(fakeRepo({ count: 0 }), kv);
+
+      await service.listLanguages();
+      expect(versionGets(kv)).toBe(1);
+
+      vi.setSystemTime(Date.now() + 29_000);
+      await service.listLanguages();
+      expect(versionGets(kv)).toBe(1);
+
+      vi.setSystemTime(Date.now() + 2_000);
+      await service.listLanguages();
+      expect(versionGets(kv)).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

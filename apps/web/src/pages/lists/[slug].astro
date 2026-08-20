@@ -1,10 +1,11 @@
 ---
+import { env } from "cloudflare:workers";
 import HubListPage from "../../components/pages/HubListPage.astro";
 import HubNotFound from "../../components/pages/HubNotFound.astro";
 import { loadCuratedListHub } from "../../lib/lists";
 export const prerender = false;
 
-const view = await loadCuratedListHub(Astro.locals.runtime?.env, "en", Astro.params.slug ?? "");
+const view = await loadCuratedListHub(env, "en", Astro.params.slug ?? "");
 if (!view) Astro.response.status = 404;
 ---
 

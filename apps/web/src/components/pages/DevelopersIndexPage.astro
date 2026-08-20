@@ -1,4 +1,5 @@
 ---
+import { env } from "cloudflare:workers";
 import Base from "../../layouts/Base.astro";
 import { apiGet } from "../../lib/api";
 import { breadcrumbJsonLd } from "../../lib/jsonld";
@@ -16,7 +17,6 @@ const { locale } = Astro.props;
 const t = ui[locale];
 const numLocale = locale === "ar" ? "ar-DZ" : "en";
 const sep = locale === "ar" ? "، " : ", ";
-const env = Astro.locals.runtime?.env;
 
 const res = await apiGet<{ owners: ProjectOwnerFacet[] }>(env, "/v1/projects/facets/owners");
 const owners = res.data?.owners ?? [];

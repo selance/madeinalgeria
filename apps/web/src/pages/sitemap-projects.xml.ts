@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 import type { SitemapEntry } from "@mia/contracts";
 import { apiGet } from "../lib/api";
@@ -6,8 +7,8 @@ import { withEdgeCache } from "../lib/edge-cache";
 
 export const prerender = false;
 
-export const GET: APIRoute = async ({ locals }) => {
-  const res = await apiGet<SitemapEntry[]>(locals.runtime?.env, "/v1/projects/sitemap");
+export const GET: APIRoute = async () => {
+  const res = await apiGet<SitemapEntry[]>(env, "/v1/projects/sitemap");
   // Without an Arabic blurb, /ar/projects/<slug> renders the English text under
   // Arabic chrome — a duplicate, and a hreflang pair claiming an Arabic
   // alternate that isn't Arabic. Those rows ship English-only until an admin

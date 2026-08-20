@@ -1,11 +1,12 @@
 ---
+import { env } from "cloudflare:workers";
 import HubListPage from "../../../components/pages/HubListPage.astro";
 import HubNotFound from "../../../components/pages/HubNotFound.astro";
 import { loadTopicHub, pageParam } from "../../../lib/hub";
 export const prerender = false;
 
 const view = await loadTopicHub(
-  Astro.locals.runtime?.env,
+  env,
   "en",
   Astro.params.topic ?? "",
   pageParam(Astro.url),

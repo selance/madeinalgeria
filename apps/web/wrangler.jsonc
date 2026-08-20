@@ -1,12 +1,19 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "mia-web",
-  "main": "./dist/_worker.js/index.js",
+  // Adapter v13+ ships one entrypoint that serves `astro dev`, `astro preview`,
+  // build-time prerendering and the deployed Worker.
+  "main": "@astrojs/cloudflare/entrypoints/server",
   "compatibility_date": "2026-06-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+  // Astro 7 splits the build into `dist/client` (public) and `dist/server` (the
+  // Worker). Only the client half may ever be published as assets. After a
+  // build wrangler reads the adapter's redirected config, which sets this
+  // itself, but the path must be right here too for the case where wrangler
+  // runs against this file directly.
   "assets": {
-    "directory": "./dist",
+    "directory": "./dist/client",
     "binding": "ASSETS"
   },
   "workers_dev": false,

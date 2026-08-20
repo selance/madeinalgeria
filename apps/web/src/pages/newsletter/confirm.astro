@@ -1,4 +1,5 @@
 ---
+import { env } from "cloudflare:workers";
 /**
  * Newsletter double opt-in — the landing page for the emailed confirm link.
  *
@@ -12,7 +13,6 @@ import Base from "../../layouts/Base.astro";
 import { apiPost } from "../../lib/api";
 
 const token = Astro.url.searchParams.get("token") ?? "";
-const env = Astro.locals.runtime?.env;
 
 type State = "confirm" | "done" | "invalid" | "error";
 let state: State = token ? "confirm" : "invalid";

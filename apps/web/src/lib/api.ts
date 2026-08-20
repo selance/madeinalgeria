@@ -3,7 +3,7 @@
  * `PUBLIC_API_BASE` var points at the public API worker; in `astro dev` we fall
  * back to the build-time `PUBLIC_API_BASE_URL`.
  */
-export type ServerEnv = App.Locals["runtime"]["env"] | undefined;
+export type ServerEnv = MiaWebEnv | undefined;
 
 /**
  * Server-side POST. Returns the status alongside the parsed body instead of

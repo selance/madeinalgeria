@@ -3,3 +3,35 @@ packages:
   - "packages/*"
   - "packages/modules/*"
   - "tools/*"
+
+# pnpm 10 reads these from here, not from package.json's "pnpm" field
+# (which it now ignores with a warning). Moved as-is.
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
+  - workerd
+
+packageExtensions:
+  "@hookform/resolvers":
+    peerDependencies:
+      zod: "*"
+    peerDependenciesMeta:
+      zod:
+        optional: true
+
+# Security floors for transitive dependencies flagged by Dependabot
+# (2026-08). Each override is RANGED to the advisory's vulnerable range so
+# it only rewrites copies that are actually affected and never drags an
+# unrelated major. Drop an entry once every parent resolves past it on its
+# own.
+overrides:
+  "undici@>=7.0.0 <7.29.0": "^7.29.0"
+  "ws@>=8.0.0 <8.21.0": "^8.21.0"
+  "fast-uri@>=3.0.0 <3.1.5": "^3.1.5"
+  "js-yaml@>=4.0.0 <4.3.1": "^4.3.1"
+  "nanoid@<3.3.18": "^3.3.18"
+  "postcss@<=8.5.22": "^8.5.23"
+  "brace-expansion@>=4.0.0 <5.0.9": "^5.0.9"
+  "esbuild@<=0.24.2": "^0.25.0"
+  "esbuild@>=0.27.3 <0.28.1": "^0.28.1"
+  "sharp@<0.35.0": "^0.35.0"

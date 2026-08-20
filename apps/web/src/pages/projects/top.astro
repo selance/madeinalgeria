@@ -1,9 +1,10 @@
 ---
+import { env } from "cloudflare:workers";
 import HubListPage from "../../components/pages/HubListPage.astro";
 import { loadCuratedList, pageParam } from "../../lib/hub";
 export const prerender = false;
 
-const view = await loadCuratedList(Astro.locals.runtime?.env, "en", "top", pageParam(Astro.url));
+const view = await loadCuratedList(env, "en", "top", pageParam(Astro.url));
 ---
 
 <HubListPage {...view} />

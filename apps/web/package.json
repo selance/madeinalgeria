@@ -9,18 +9,18 @@
     "preview": "astro build && wrangler dev",
     "typecheck": "astro check",
     "test": "vitest run --passWithNoTests",
-    "deploy:staging": "astro build --mode staging && wrangler deploy --env staging",
-    "deploy:production": "astro build && wrangler deploy --env production"
+    "deploy:staging": "cross-env CLOUDFLARE_ENV=staging astro build --mode staging && wrangler deploy --env staging",
+    "deploy:production": "cross-env CLOUDFLARE_ENV=production astro build && wrangler deploy --env production"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^12.6.0",
-    "@astrojs/react": "^4.3.0",
+    "@astrojs/cloudflare": "^14.2.3",
+    "@astrojs/react": "^6.0.4",
     "@hookform/resolvers": "^5.2.1",
     "@mia/contracts": "workspace:*",
     "@mia/core": "workspace:*",
     "@mia/ui": "workspace:*",
     "@tailwindcss/vite": "^4",
-    "astro": "^5.13.0",
+    "astro": "^7.2.4",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "react-hook-form": "^7.62.0",
@@ -28,12 +28,13 @@
     "zod": "^4.0.17"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.4",
+    "@astrojs/check": "^0.9.10",
     "@cloudflare/workers-types": "^4.20260702.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "cross-env": "^10.1.0",
     "typescript": "^5",
     "vitest": "^4.1.9",
-    "wrangler": "^4.20.0"
+    "wrangler": "^4.124.0"
   }
 }

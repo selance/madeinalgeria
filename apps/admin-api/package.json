@@ -22,7 +22,7 @@
     "@mia/module-projects": "workspace:*",
     "@mia/module-reference": "workspace:*",
     "drizzle-orm": "^0.45.2",
-    "hono": "^4.7.11",
+    "hono": "^4.13.3",
     "zod": "^4.0.5"
   },
   "devDependencies": {

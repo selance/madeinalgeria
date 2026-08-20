@@ -1,10 +1,11 @@
 ---
+import { env } from "cloudflare:workers";
 import ProjectDetailPage from "../../../components/pages/ProjectDetailPage.astro";
 import { loadProject } from "../../../lib/projects";
 export const prerender = false;
 
 const { slug = "" } = Astro.params;
-const { project, status } = await loadProject(Astro.locals.runtime?.env, slug);
+const { project, status } = await loadProject(env, slug);
 Astro.response.status = status;
 ---
 

@@ -15,7 +15,7 @@
     "@mia/email": "workspace:*",
     "better-auth": "1.6.23",
     "drizzle-orm": "^0.45.2",
-    "hono": "^4.7.11"
+    "hono": "^4.13.3"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250620.0",

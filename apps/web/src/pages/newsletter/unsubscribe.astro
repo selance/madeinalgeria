@@ -1,4 +1,5 @@
 ---
+import { env } from "cloudflare:workers";
 /**
  * Opt-out landing page for every piece of bulk mail. Same POST-behind-a-button
  * shape as confirm.astro, so a link prefetcher can't unsubscribe someone who
@@ -20,7 +21,6 @@ const params = Astro.url.searchParams;
 const token = params.get("token") ?? "";
 const email = params.get("e") ?? "";
 const signature = params.get("s") ?? "";
-const env = Astro.locals.runtime?.env;
 
 const signed = Boolean(email && signature);
 const hasLink = signed || Boolean(token);

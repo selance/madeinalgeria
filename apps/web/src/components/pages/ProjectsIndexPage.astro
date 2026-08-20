@@ -1,4 +1,5 @@
 ---
+import { env } from "cloudflare:workers";
 import Base from "../../layouts/Base.astro";
 import ProjectsExplorer, { type CategoryOption } from "../react/ProjectsExplorer";
 import BrowseBy from "../BrowseBy.astro";
@@ -18,7 +19,6 @@ interface Props {
 
 const { locale } = Astro.props;
 const t = ui[locale];
-const env = Astro.locals.runtime?.env;
 
 // Server-render page 1 from the URL query (SEO + first paint), then the
 // explorer island takes over client-side with the same state.

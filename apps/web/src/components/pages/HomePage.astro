@@ -1,4 +1,5 @@
 ---
+import { env } from "cloudflare:workers";
 import Base from "../../layouts/Base.astro";
 import ProjectCard, { compactCount } from "../react/ProjectCard";
 import BrowseBy from "../BrowseBy.astro";
@@ -23,7 +24,6 @@ interface Props {
 
 const { locale } = Astro.props;
 const t = ui[locale];
-const env = Astro.locals.runtime?.env;
 const numLocale = locale === "ar" ? "ar-DZ" : "en";
 
 // Featured + top-starred + light stats. All calls tolerate API failure (a
@@ -84,7 +84,7 @@ const contributors = await (async (): Promise<Contributor[]> => {
 // tolerant of failure like the contributors fetch above: the section still
 // renders its heading and CTA without it.
 const topOwners =
-  (await apiGet<ProjectTopOwner[]>(Astro.locals.runtime?.env, "/v1/projects/facets/top-owners?limit=40"))
+  (await apiGet<ProjectTopOwner[]>(env, "/v1/projects/facets/top-owners?limit=40"))
     .data ?? [];
 
 // The orbit wall, in one ordered list.

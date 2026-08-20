@@ -1,4 +1,5 @@
 ---
+import { env } from "cloudflare:workers";
 import Base from "../../layouts/Base.astro";
 import ProjectCard, { compactCount } from "../react/ProjectCard";
 import CopyButton from "../react/CopyButton";
@@ -31,7 +32,7 @@ const sep = locale === "ar" ? "، " : ", ";
 const related = project
   ? ((
       await apiGet<PublicProject[]>(
-        Astro.locals.runtime?.env,
+        env,
         `/v1/projects/${encodeURIComponent(slug)}/related`,
       )
     ).data ?? [])
@@ -40,7 +41,7 @@ const related = project
 // Resolve the project's category (for a breadcrumb + an internal hub link).
 // Related cards show category names too, so load them whenever either needs it.
 const categories =
-  project?.categoryId || related.length ? await loadCategories(Astro.locals.runtime?.env) : [];
+  project?.categoryId || related.length ? await loadCategories(env) : [];
 const category = project?.categoryId
   ? categories.find((c) => c.id === project.categoryId)
   : undefined;
